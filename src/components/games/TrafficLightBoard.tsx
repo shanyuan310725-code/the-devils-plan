@@ -472,8 +472,9 @@ export const TrafficLightBoard: React.FC<GameViewProps> = ({
     </div>
   );
 
-  // ==================== 1. TV PROJECTOR BROADCAST VIEW (/tv/:code 1440x900) ====================
-  if (isTv) {
+  // ==================== 1. TV / SPECTATOR BROADCAST VIEW ====================
+  const isParticipant = Boolean(selfId && pub.playerIds.includes(selfId));
+  if (isTv || !isParticipant) {
     const p1Id = pub.playerIds[0];
     const p2Id = pub.playerIds[1];
     const p1 = room.players.find((p) => p.id === p1Id);

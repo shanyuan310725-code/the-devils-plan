@@ -610,6 +610,8 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
                       background: 'rgba(139, 92, 246, 0.24)',
                       color: '#ddd6fe',
                       border: '1px solid rgba(167, 139, 250, 0.45)',
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
                     }}
                   >
                     觀戰席
