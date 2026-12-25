@@ -179,7 +179,11 @@ class SoundEngine {
     }
     try {
       window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text.replace(/[【】⚡📣💥🔫🔍🕵️🔄]/g, ' '));
+      const spoken = text
+        .replace(/[【】⚡📣💥🔫🔍🕵️🔄]/g, ' ')
+        .replace(/第\s*(\d+)\s*\/\s*(\d+)\s*天/g, '第 $1 天，共 $2 天')
+        .replace(/\+0\s*皮斯/g, '零個皮斯');
+      const utter = new SpeechSynthesisUtterance(spoken);
       utter.lang = 'zh-TW';
       utter.rate = 1.06;
       utter.pitch = 0.92;

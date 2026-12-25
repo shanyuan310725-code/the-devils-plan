@@ -859,8 +859,10 @@ export class RoomDurableObject extends DurableObject {
     room.phase = 'DAY_BRIEFING';
     room.announcement =
       mode === 'NO_ELIMINATION'
-        ? `第 ${day} / ${targetDays} 天，主賽即將開始。目前共 ${survivors.length} 名玩家，系統將依人數派發今日賽局。`
-        : `第 ${day} 天，主賽即將開始。目前剩餘 ${survivors.length} 名玩家，系統將依人數派發今日賽局。`;
+        ? day >= targetDays
+          ? `最終日，第 ${day} 天主賽即將開始。目前共 ${survivors.length} 名參賽者就位。`
+          : `第 ${day} 天，共 ${targetDays} 天賽程，主賽即將開始。目前共 ${survivors.length} 名參賽者就位。`
+        : `第 ${day} 天，主賽即將開始。目前剩餘 ${survivors.length} 名參賽者。`;
     const briefingDurationMs = computeNarrationDurationMs(room.announcement, 8500, 14000);
     room.timer = {
       startedAt: Date.now(),
