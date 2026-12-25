@@ -43,6 +43,7 @@ export interface Heavy13State {
   phaseStartedAt: number;
   phaseEndsAt: number;
   startPlayerIndex: number;
+  roundLastBustedPlayerId: string | null;
   pedestals: Record<BaseColor, number[]>; // stacked rock numbers on each base
   pedestalBlocks: Record<BaseColor, Heavy13PedestalBlock[]>;
   handsRocks: Record<string, number[]>;
@@ -97,11 +98,11 @@ function buildPlacementQueue(
     if (cIdx >= 0) state.handsChips[p.id].splice(cIdx, 1);
   }
 
-  // Order rule: 1) RAINBOW first 2) Higher rock number 3) Clockwise after startIdx, with startIdx itself LAST among ties!
+  // Exact devilsplan.jaehan.blog order rule:
+  // 1) RAINBOW first 2) Higher rock number 3) Clockwise starting FROM startIdx (leadSeat = 0 goes first among ties!)
   const orderScore = (pid: string): number => {
     const idx = players.findIndex((p) => p.id === pid);
-    const offset = (idx - startIdx + n) % n;
-    return offset === 0 ? n : offset; // smaller = earlier; startIdx has offset 0 -> n (goes last!)
+    return (idx - startIdx + n) % n;
   };
 
   const ordered = players
@@ -164,10 +165,11 @@ function executePlacement(
     state.pedestals[targetBase] = [item.rock]; // Just-placed rock stays on the base!
     state.pedestalBlocks[targetBase] = [newBlock];
     state.lastPenaltyPlayerId = item.playerId;
-    state.penaltySeq += 1;
-    state.lastPenalizedSeq[item.playerId] = state.penaltySeq;
-    const pIdx = players.findIndex((p) => p.id === item.playerId);
-    if (pIdx >= 0) state.startPlayerIndex = pIdx;
+    if (penaltyTaken > 0) {
+      state.roundLastBustedPlayerId = item.playerId;
+      state.penaltySeq += 1;
+      state.lastPenalizedSeq[item.playerId] = state.penaltySeq;
+    }
     if (card) {
       card.status = 'PLACED';
       card.placedBase = targetBase;
@@ -266,6 +268,7 @@ export const heavy13Cartridge: ServerGameCartridge<Heavy13State> = {
         phaseStartedAt: now,
         phaseEndsAt: endsAt,
         startPlayerIndex,
+        roundLastBustedPlayerId: null,
         pedestals: { RED: [], GREEN: [], BLUE: [] },
         pedestalBlocks: { RED: [], GREEN: [], BLUE: [] },
         handsRocks,
@@ -433,6 +436,14 @@ export const heavy13Cartridge: ServerGameCartridge<Heavy13State> = {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
 
+    if (state.roundLastBustedPlayerId) {
+      const nextStartIdx = players.findIndex((p) => p.id === state.roundLastBustedPlayerId);
+      if (nextStartIdx >= 0) {
+        state.startPlayerIndex = nextStartIdx;
+      }
+      state.roundLastBustedPlayerId = null;
+    }
+
     if (state.round >= state.maxRounds) {
       return {
         state,
@@ -460,6 +471,7 @@ export const heavy13Cartridge: ServerGameCartridge<Heavy13State> = {
     state.queue = [];
     state.skippedStack = [];
     state.inLifoPhase = false;
+    state.lastEvent = null;
     return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
   },
 

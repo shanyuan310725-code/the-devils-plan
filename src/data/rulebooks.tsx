@@ -600,8 +600,8 @@ const Heavy13RuleFigure: React.FC<{ mode: 'pedestals' | 'hand' | 'order' | 'bust
         {[
           { ord: '1', name: 'A (彩虹)', rock: '3', hi: true },
           { ord: '2', name: 'B', rock: '6', hi: false },
-          { ord: '3', name: 'C', rock: '4', hi: false },
-          { ord: '4', name: 'D (先手)', rock: '4', hi: false },
+          { ord: '3', name: 'C (先手)', rock: '4', hi: true },
+          { ord: '4', name: 'D', rock: '4', hi: false },
         ].map((p) => (
           <div
             key={p.ord}
@@ -625,20 +625,20 @@ const Heavy13RuleFigure: React.FC<{ mode: 'pedestals' | 'hand' | 'order' | 'bust
   }
 
   const cols = [
-    { c: '#ef4444', blocks: mode === 'bust' ? [4, 5, 5] : [4, 5], bust: mode === 'bust' },
-    { c: '#22c55e', blocks: [6, 3], bust: false },
-    { c: '#3b82f6', blocks: [2, 0, 3], bust: false },
+    { c: '#b3122f', blocks: mode === 'bust' ? [6, 0, 5, 4] : [5, 0, 0, 1], bust: mode === 'bust' },
+    { c: '#0f8f63', blocks: [0, 5, 4, 1, 0], bust: false },
+    { c: '#1f4fd1', blocks: [3, 1, 1], bust: false },
   ];
   return (
-    <div style={{ display: 'flex', gap: 14 }}>
+    <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
       {cols.map((col, idx) => (
         <div
           key={idx}
           style={{
-            width: 74,
-            padding: 8,
-            borderRadius: 7,
-            background: 'rgba(32,35,41,0.75)',
+            width: 98,
+            padding: '6px 4px',
+            borderRadius: 8,
+            background: 'rgba(23,23,32,0.85)',
             border: `1.5px solid ${col.c}`,
             display: 'flex',
             flexDirection: 'column',
@@ -646,18 +646,28 @@ const Heavy13RuleFigure: React.FC<{ mode: 'pedestals' | 'hand' | 'order' | 'bust
             gap: 4,
           }}
         >
-          <div style={{ display: 'flex', flexDirection: 'column-reverse', gap: 3, minHeight: 68, justifyContent: 'flex-start' }}>
+          <div
+            style={{
+              width: '100%',
+              minHeight: 54,
+              display: 'flex',
+              flexWrap: 'wrap-reverse',
+              alignContent: 'flex-start',
+              justifyContent: 'center',
+              gap: 2,
+            }}
+          >
             {col.blocks.map((b, bi) => (
               <div
                 key={bi}
                 className="font-mono"
                 style={{
-                  width: 44,
-                  height: 19,
-                  borderRadius: 3,
-                  background: col.bust && bi < 2 ? '#ef4444' : '#d6d3d1',
-                  color: col.bust && bi < 2 ? '#ffffff' : '#0b0b10',
-                  fontSize: '0.75rem',
+                  width: 24,
+                  height: 24,
+                  background: col.bust && bi < 3 ? '#ef4444' : '#ece4d0',
+                  color: col.bust && bi < 3 ? '#ffffff' : '#0b0b10',
+                  border: '1.5px solid #62626e',
+                  fontSize: '0.74rem',
                   fontWeight: 900,
                   display: 'flex',
                   alignItems: 'center',
@@ -668,9 +678,9 @@ const Heavy13RuleFigure: React.FC<{ mode: 'pedestals' | 'hand' | 'order' | 'bust
               </div>
             ))}
           </div>
-          <div style={{ width: '100%', height: 4, borderRadius: 99, background: col.c }} />
-          <span className="font-mono" style={{ fontSize: '0.74rem', fontWeight: 800 }}>
-            {col.bust ? '14 >= 13!' : `總和 ${col.blocks.reduce((a, b) => a + b, 0)}`}
+          <div style={{ width: '92%', height: 10, borderRadius: '50%', background: col.c, border: '1.5px solid #62626e' }} />
+          <span className="font-mono" style={{ fontSize: '0.7rem', fontWeight: 800, color: col.bust ? '#f87171' : '#d4d4df' }}>
+            {col.bust ? '15 ≥ 13 (-3)' : `總和 ${col.blocks.reduce((a, b) => a + b, 0)}`}
           </span>
         </div>
       ))}
@@ -1069,7 +1079,7 @@ export const GAME_RULEBOOKS: Record<CatalogGameId, RulePageSpec[]> = {
     { figure: <Heavy13RuleFigure mode="order" />, text: '公開的結果會決定玩家放置岩石方塊的順序。以下說明岩石方塊放置順序的決定方式。' },
     { figure: <Heavy13RuleFigure mode="order" />, text: '第一，提交彩虹顏色籌碼的玩家最優先。' },
     { figure: <Heavy13RuleFigure mode="order" />, text: '第二，提交數字較大的岩石牌的玩家排在其後。' },
-    { figure: <Heavy13RuleFigure mode="order" />, text: '第三，提交相同數字岩石牌的玩家之中，持有先手標記的玩家排在其後。' },
+    { figure: <Heavy13RuleFigure mode="order" />, text: '第三，提交相同數字岩石牌的玩家之中，由持有先手標記的玩家優先，再依順時針方向排序。' },
     { figure: <Heavy13RuleFigure mode="order" />, text: '依上述標準排序後仍屬同一順位的玩家，以持有先手標記的玩家為起點，依順時針方向決定順序。' },
     { figure: <Heavy13RuleFigure mode="pedestals" />, text: '放置順序決定後，荷官依照玩家提交的顏色籌碼和岩石牌，把岩石方塊放到對應的搬運工底座上。' },
     { figure: <Heavy13RuleFigure mode="pedestals" />, text: '如果提交的是彩虹顏色籌碼，可以從底座中選擇想要的顏色。' },

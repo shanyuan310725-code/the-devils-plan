@@ -674,23 +674,17 @@ export const HeavyThirteenBoard: React.FC<GameViewProps> = ({
                   <span className="h13-pedestal-rocks">
                     {blocks.map((blk, idx) => {
                       const isLatest =
+                        pub.subPhase !== 'SUBMIT' &&
                         pub.lastEvent &&
                         (pub.lastEvent.kind === 'PLACE' ||
                           pub.lastEvent.kind === 'BUST') &&
                         pub.lastEvent.base === ped.key &&
                         idx === blocks.length - 1;
-                      const ownerAccent =
-                        isLatest && blk.ownerId
-                          ? playerColorMap[blk.ownerId]
-                          : undefined;
 
                       return (
                         <span
-                          key={`${ped.key}-${idx}-${blk.value}-${isLatest ? pub.lastEvent?.seq : 's'}`}
+                          key={isLatest ? `drop-${pub.lastEvent?.seq}` : `${ped.key}-${idx}`}
                           className={`h13-rock-tile font-display tabular${isLatest ? ' h13-cube-drop' : ''}`}
-                          style={
-                            ownerAccent ? { borderColor: ownerAccent } : undefined
-                          }
                         >
                           {blk.value}
                         </span>

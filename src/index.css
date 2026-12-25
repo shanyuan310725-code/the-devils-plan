@@ -3268,7 +3268,7 @@ button:disabled {
 
 .h13-pedestal-rocks {
   width: 100%;
-  height: 128px;
+  min-height: 128px;
   display: flex;
   flex-wrap: wrap-reverse;
   align-content: flex-start;
@@ -3287,9 +3287,17 @@ button:disabled {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.25rem;
+  font-size: 1.125rem;
   line-height: 1;
   font-weight: 700;
+}
+
+@media (min-width: 960px) and (max-width: 1179px) {
+  .h13-rock-tile {
+    width: 35px;
+    height: 35px;
+    font-size: 1rem;
+  }
 }
 
 .h13-cube-drop {
@@ -3698,7 +3706,7 @@ button:disabled {
     height: 24px;
   }
   .h13-pedestal-rocks {
-    height: 82px;
+    min-height: 84px;
     gap: 2px;
   }
   .h13-rock-tile {
@@ -3752,7 +3760,7 @@ button:disabled {
     height: 20px;
   }
   .h13-pedestal-rocks {
-    height: 70px;
+    min-height: 78px;
   }
   .h13-rock-tile {
     width: 24px;
@@ -7508,6 +7516,10 @@ button:disabled {
 
 .h13-stage[data-tv='true'] .h13-atlas-svg {
   max-width: 146px;
+}
+
+.h13-stage[data-tv='true'] .h13-pedestal-rocks {
+  min-height: 146px;
 }
 
 .h13-stage[data-tv='true'] .h13-rock-tile {
