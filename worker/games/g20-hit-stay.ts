@@ -1,7 +1,13 @@
 import type { PlayerProfile } from '../../shared/types.ts';
 import type { GameRankEntry, ServerGameCartridge } from './types.ts';
 
-export type HitStaySubPhase = 'REVEAL_ONE' | 'BET_1' | 'HIT_STAY' | 'BET_2' | 'SHOWDOWN';
+export type HitStaySubPhase =
+  | 'ROLL_DICE'
+  | 'REVEAL_ONE'
+  | 'BET_1'
+  | 'HIT_STAY'
+  | 'BET_2'
+  | 'SHOWDOWN';
 
 export interface HitStayShowdownEntry {
   playerId: string;
@@ -43,6 +49,7 @@ export interface HitStayState {
 
 const STARTING_CHIPS = 30;
 const MAX_ROUNDS = 10;
+const ROLL_DICE_MS = 4200;
 const REVEAL_MS = 20000;
 const TURN_MS = 20000;
 const SHOWDOWN_MS = 5500;
@@ -337,13 +344,13 @@ function startRound(state: HitStayState, now: number): void {
   }
 
   state.maxBetCap = computeMaxBetCap(state);
-  state.subPhase = 'REVEAL_ONE';
+  state.subPhase = 'ROLL_DICE';
   state.phaseStartedAt = now;
-  state.phaseEndsAt = now + REVEAL_MS;
+  state.phaseEndsAt = now + ROLL_DICE_MS;
 
   appendLog(
     state,
-    `第 ${state.round} 回合開始，基本底注 ${state.ante} 枚，上限數字為 ${state.limitNumber}。`
+    `第 ${state.round} 回合開始，基本底注 ${state.ante} 枚，正在擲出八面骰決定極限數字。`
   );
 }
 
@@ -517,7 +524,7 @@ export const hitStayCartridge: ServerGameCartridge<HitStayState> = {
       state,
       finished: false,
       nextAlarmAt: state.phaseEndsAt,
-      announcement: `HIT, STAY 開始。每人持有 ${STARTING_CHIPS} 枚籌碼，第 1 回合上限數字為 ${state.limitNumber}。`,
+      announcement: `HIT, STAY 開始。每人持有 ${STARTING_CHIPS} 枚籌碼，正在擲出八面骰決定第 1 回合極限數字。`,
     };
   },
 
@@ -739,6 +746,19 @@ export const hitStayCartridge: ServerGameCartridge<HitStayState> = {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
 
+    if (state.subPhase === 'ROLL_DICE') {
+      state.subPhase = 'REVEAL_ONE';
+      state.phaseStartedAt = now;
+      state.phaseEndsAt = now + REVEAL_MS;
+      appendLog(state, `八面骰結果揭曉：本回合極限數字為 ${state.limitNumber}。`);
+      return {
+        state,
+        finished: false,
+        nextAlarmAt: state.phaseEndsAt,
+        announcement: `第 ${state.round} 回合極限數字為 ${state.limitNumber}，請各玩家選擇一張牌公開。`,
+      };
+    }
+
     if (state.subPhase === 'REVEAL_ONE') {
       const alive = getAliveIds(state);
       for (const id of alive) {
@@ -807,7 +827,7 @@ export const hitStayCartridge: ServerGameCartridge<HitStayState> = {
       state,
       finished: false,
       nextAlarmAt: state.phaseEndsAt,
-      announcement: `第 ${state.round} 回合開始，上限數字為 ${state.limitNumber}。`,
+      announcement: `第 ${state.round} 回合開始，正在擲出八面骰決定極限數字。`,
     };
   },
 

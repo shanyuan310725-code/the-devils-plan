@@ -2,6 +2,7 @@ export type SfxKind =
   | 'join'
   | 'click'
   | 'flip'
+  | 'dice'
   | 'lock'
   | 'success'
   | 'error'
@@ -79,6 +80,10 @@ class SoundEngine {
         break;
       case 'flip':
         tone(320, 760, 0.11, 'sine', 0.18);
+        break;
+      case 'dice':
+        tone(540, 180, 0.045, 'triangle', 0.22, 0);
+        tone(920, 310, 0.032, 'sine', 0.14, 0.015);
         break;
       case 'lock':
         tone(220, 140, 0.18, 'sawtooth', 0.2);

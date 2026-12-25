@@ -2,8 +2,15 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { PlayerProfile } from '../../../shared/types.ts';
 import { soundEngine } from '../../audio/soundEngine.ts';
 import type { GameViewProps } from './BrainMassGames.tsx';
+import { HitStayDiceCanvas } from './HitStayDiceCanvas.tsx';
 
-type HitStaySubPhase = 'REVEAL_ONE' | 'BET_1' | 'HIT_STAY' | 'BET_2' | 'SHOWDOWN';
+type HitStaySubPhase =
+  | 'ROLL_DICE'
+  | 'REVEAL_ONE'
+  | 'BET_1'
+  | 'HIT_STAY'
+  | 'BET_2'
+  | 'SHOWDOWN';
 
 interface HitStayShowdownEntry {
   playerId: string;
@@ -262,7 +269,12 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
   }
 
   // Countdown bar
-  const fallbackDuration = pub.subPhase === 'SHOWDOWN' ? 5500 : 20000;
+  const isRollingDice = pub.subPhase === 'ROLL_DICE';
+  const fallbackDuration = isRollingDice
+    ? 4200
+    : pub.subPhase === 'SHOWDOWN'
+    ? 5500
+    : 20000;
   const phaseDuration = Math.max(
     1000,
     pub.phaseStartedAt ? pub.phaseEndsAt - pub.phaseStartedAt : fallbackDuration
@@ -271,22 +283,26 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
   const timerPct = Math.max(0, Math.min(100, (remainMs / phaseDuration) * 100));
 
   // Breadcrumb strings matching devilsplan.jaehan.blog
-  const phaseLabel =
-    pub.subPhase === 'REVEAL_ONE'
-      ? '選擇公開牌'
-      : pub.subPhase === 'BET_1'
-      ? '第一次下注'
-      : pub.subPhase === 'HIT_STAY'
-      ? 'HIT · STAY'
-      : pub.subPhase === 'BET_2'
-      ? '第二次下注'
-      : '攤牌';
+  const phaseLabel = isRollingDice
+    ? '極限數字'
+    : pub.subPhase === 'REVEAL_ONE'
+    ? '選擇公開牌'
+    : pub.subPhase === 'BET_1'
+    ? '第一次下注'
+    : pub.subPhase === 'HIT_STAY'
+    ? 'HIT · STAY'
+    : pub.subPhase === 'BET_2'
+    ? '第二次下注'
+    : '攤牌';
 
   const activeName = pub.activePlayerId
     ? playerMap[pub.activePlayerId]?.name ?? '玩家'
     : '';
 
   const turnBreadcrumb = (() => {
+    if (isRollingDice) {
+      return '正在擲出八面骰';
+    }
     if (pub.subPhase === 'REVEAL_ONE') {
       if (isTv || !selfSeated || isEliminated) {
         return `等待選擇公開牌（${pub.revealedPickIds.length} / ${pub.seatIds.length - pub.eliminatedOrder.length}）`;
@@ -490,37 +506,63 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
 
       {/* Handheld Controller Compact Table HUD (replaces felt table when TV projector displays it) */}
       {hideFeltForController ? (
-        <div className="hs-ctrl-hud">
-          <div className="hs-ctrl-limit" aria-label={`極限數字 ${pub.limitNumber}`}>
-            <div className="hs-limit-tri hs-limit-tri-sm" aria-hidden="true">
-              <svg viewBox="0 0 54 47" className="hs-limit-svg">
-                <polygon
-                  points="27,2 52,45 2,45"
-                  fill="#0b0b10"
-                  stroke="rgba(255,255,255,0.45)"
-                  strokeWidth="1.6"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              <b className="hs-limit-num hs-limit-num-sm font-display tabular">
-                {pub.limitNumber}
-              </b>
+        isRollingDice ? (
+          <div className="hs-ctrl-dice-card">
+            <HitStayDiceCanvas
+              round={pub.round}
+              limitNumber={pub.limitNumber}
+              phaseStartedAt={pub.phaseStartedAt}
+              phaseEndsAt={pub.phaseEndsAt}
+              compact
+            />
+          </div>
+        ) : (
+          <div className="hs-ctrl-hud">
+            <div
+              key={`ctrl-limit-r${pub.round}`}
+              className="hs-ctrl-limit hs-limit-zoom"
+              aria-label={`極限數字 ${pub.limitNumber}`}
+            >
+              <div className="hs-limit-tri hs-limit-tri-sm" aria-hidden="true">
+                <svg viewBox="0 0 54 47" className="hs-limit-svg">
+                  <polygon
+                    points="27,2 52,45 2,45"
+                    fill="#0b0b10"
+                    stroke="rgba(255,255,255,0.45)"
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <b className="hs-limit-num hs-limit-num-sm font-display tabular">
+                  {pub.limitNumber}
+                </b>
+              </div>
+              <span className="hs-ctrl-limit-txt">極限</span>
             </div>
-            <span className="hs-ctrl-limit-txt">極限</span>
-          </div>
 
-          <div className="hs-pot-readout" aria-label={`底池 ${pub.pot}`}>
-            <span className="hs-pot-label font-display">POT</span>
-            <span className="hs-stake-badge hs-pot-badge tabular">{pub.pot}</span>
-          </div>
+            <div className="hs-pot-readout" aria-label={`底池 ${pub.pot}`}>
+              <span className="hs-pot-label font-display">POT</span>
+              <span className="hs-stake-badge hs-pot-badge tabular">{pub.pot}</span>
+            </div>
 
-          <span className="hs-ctrl-deck font-mono tabular">
-            牌庫 {pub.deckRemaining} 張
-          </span>
-        </div>
+            <span className="hs-ctrl-deck font-mono tabular">
+              牌庫 {pub.deckRemaining} 張
+            </span>
+          </div>
+        )
       ) : (
       /* Royal Violet Felt Casino Table */
       <div className="hs-felt">
+        {isRollingDice && (
+          <div className="hs-dice-overlay">
+            <HitStayDiceCanvas
+              round={pub.round}
+              limitNumber={pub.limitNumber}
+              phaseStartedAt={pub.phaseStartedAt}
+              phaseEndsAt={pub.phaseEndsAt}
+            />
+          </div>
+        )}
         <div className="hs-felt-grid">
           {/* Top Opponent Row */}
           <div className="hs-seat-top">
@@ -534,23 +576,29 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
 
           {/* Center Area: Limit Triangle + Deck + Scattered Pot Chips */}
           <div className="hs-center">
-            <div className="hs-limit" aria-label={`極限數字 ${pub.limitNumber}`}>
-              <div className="hs-limit-tri" aria-hidden="true">
-                <svg viewBox="0 0 54 47" className="hs-limit-svg">
-                  <polygon
-                    points="27,2 52,45 2,45"
-                    fill="#0b0b10"
-                    stroke="#8f8d9e"
-                    strokeWidth="1.5"
-                    strokeLinejoin="round"
-                  />
-                </svg>
-                <b className="hs-limit-num font-display tabular">{pub.limitNumber}</b>
+            {!isRollingDice && (
+              <div
+                key={`limit-r${pub.round}`}
+                className="hs-limit hs-limit-zoom"
+                aria-label={`極限數字 ${pub.limitNumber}`}
+              >
+                <div className="hs-limit-tri" aria-hidden="true">
+                  <svg viewBox="0 0 54 47" className="hs-limit-svg">
+                    <polygon
+                      points="27,2 52,45 2,45"
+                      fill="#0b0b10"
+                      stroke="#8f8d9e"
+                      strokeWidth="1.5"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  <b className="hs-limit-num font-display tabular">{pub.limitNumber}</b>
+                </div>
+                <span className="hs-limit-caption" aria-hidden="true">
+                  極限數字
+                </span>
               </div>
-              <span className="hs-limit-caption" aria-hidden="true">
-                極限數字
-              </span>
-            </div>
+            )}
 
             <div className="hs-table-mid">
               <span
@@ -694,6 +742,12 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
                 籌碼歸零，已確定淘汰（第{' '}
                 {pub.seatIds.length - pub.eliminatedOrder.indexOf(selfId ?? '')} 名）
               </span>
+            ) : isRollingDice ? (
+              <>
+                <HsCard back size="xl" />
+                <HsCard back size="xl" />
+                <HsCard back size="xl" />
+              </>
             ) : (
               <>
                 {myHidden.map((val, idx) =>
