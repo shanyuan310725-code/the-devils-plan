@@ -10526,3 +10526,656 @@ button:disabled {
     padding: 18px 18px calc(22px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+
+/* ============================================================================
+   G19: POINT GOMOKU (點數五子棋 — 1:1 devilsplan.jaehan.blog + 3-View)
+   ============================================================================ */
+
+.pg-stage {
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: #f3f2f7;
+  border-radius: 16px;
+  padding: 12px 16px 16px;
+  background: radial-gradient(ellipse at 50% 42%, rgba(44, 30, 74, 0.42) 0%, rgba(11, 9, 20, 0.96) 72%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.pg-tv-stage {
+  max-width: 1320px;
+  padding: 16px 24px 20px;
+  gap: 12px;
+}
+
+/* Top Round, Stepper, Player Cards & Progress Timer */
+.pg-top-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pg-round-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pg-round-title {
+  font-size: 1.18rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ffffff;
+}
+
+.pg-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #6b6880;
+}
+
+.pg-stepper span[data-active='true'] {
+  color: #ffffff;
+}
+
+.pg-step-sep {
+  opacity: 0.45;
+}
+
+.pg-players-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pg-pcard {
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(20, 20, 32, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.pg-pcard[data-chooser='true'] {
+  border-color: #8b5cf6;
+  box-shadow: 0 0 16px rgba(139, 92, 246, 0.28);
+}
+
+.pg-pcard-line1 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.pg-mini-stone {
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+  display: inline-block;
+}
+
+.pg-mini-stone[data-stone='black'] {
+  background: radial-gradient(circle at 34% 28%, #636574 0%, #1d1e25 48%, #07070b 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.6);
+}
+
+.pg-mini-stone[data-stone='white'] {
+  background: radial-gradient(circle at 34% 28%, #ffffff 0%, #eae6dd 60%, #b5afa2 100%);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45);
+}
+
+.pg-pname {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #f6f5fb;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pg-self-tag {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #a6a4ba;
+  flex: 0 0 auto;
+}
+
+.pg-points-pill {
+  margin-left: auto;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #f8d264;
+  flex: 0 0 auto;
+}
+
+.pg-pcard-line2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pg-chooser-badge {
+  padding: 1px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(214, 180, 106, 0.65);
+  background: rgba(214, 180, 106, 0.14);
+  color: #f4d27a;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.pg-tie-badge {
+  font-size: 0.68rem;
+  color: #8a88a0;
+}
+
+.pg-pcard-status {
+  font-size: 0.72rem;
+  color: #b4b2c7;
+  white-space: nowrap;
+}
+
+.pg-timer-bar-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.pg-timer-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #c8c6da;
+  white-space: nowrap;
+}
+
+.pg-timer-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.pg-timer-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #ffffff;
+  transition: width 0.2s linear;
+}
+
+.pg-timer-clock {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+/* Board Stage, Prompt & Full-Board Toggle */
+.pg-board-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.pg-board-toolbar {
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pg-prompt-text,
+.pg-prompt-center {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #e4e2f0;
+  text-align: center;
+}
+
+.pg-view-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(24, 24, 36, 0.85);
+  color: #d7d5e8;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pg-view-toggle-btn:hover {
+  background: rgba(42, 42, 60, 0.9);
+}
+
+/* Warm Wooden 19x19 Goban Frame + 3D Perspective Tilt */
+.pg-goban-perspective {
+  width: 100%;
+  max-width: min(470px, 50vh);
+  margin: 0 auto;
+  perspective: 1100px;
+  overflow: hidden;
+  border-radius: 10px;
+}
+
+.pg-goban-perspective[data-tilted='true'] {
+  max-width: min(370px, 38vh);
+}
+
+.pg-board-stage[data-tv='true'] .pg-goban-perspective {
+  max-width: min(560px, 60vh);
+}
+
+.pg-goban-frame {
+  width: 100%;
+  border-radius: 8px;
+  border: 8px solid #593016;
+  background: #cfa460;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 224, 168, 0.25),
+    0 14px 40px rgba(0, 0, 0, 0.65);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pg-goban-frame[data-tilted='true'] {
+  transform: rotateX(15deg) scale(1.16);
+}
+
+.pg-goban-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+/* Phase 1 Actions (重設選擇 / 確認選擇) */
+.pg-select-actions {
+  width: 100%;
+  max-width: 480px;
+  margin: 2px auto 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.pg-reset-btn {
+  height: 46px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #1f1f2d;
+  color: #d6d4e6;
+  font-size: 0.92rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.pg-reset-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.pg-confirm-sel-btn {
+  height: 46px;
+  border-radius: 12px;
+  border: 1px solid rgba(167, 139, 250, 0.5);
+  background: linear-gradient(180deg, #9366ff 0%, #7c4dff 100%);
+  color: #ffffff;
+  font-size: 0.94rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: 0 6px 20px rgba(124, 77, 255, 0.4);
+}
+
+.pg-confirm-sel-btn:disabled {
+  background: #3d3462;
+  border-color: #4b4176;
+  color: #9b92bd;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+/* Phase 2 Collapsible Betting Drawer (1:1 final_step_109.png & final_step_98.png) */
+.pg-bet-drawer {
+  width: 100%;
+  max-width: 660px;
+  margin: 0 auto;
+  border-radius: 16px;
+  background: #14131e;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 4px 12px 11px;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+}
+
+.pg-drawer-handle {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  padding: 3px 0 6px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.pg-drawer-handle span {
+  width: 44px;
+  height: 4px;
+  border-radius: 999px;
+  background: #55536b;
+}
+
+.pg-bet-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pg-bet-meta-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pg-bet-meta-left {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.pg-bet-rem-label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #c8c6da;
+}
+
+.pg-bet-carry-hint {
+  font-size: 0.72rem;
+  color: #8f8da6;
+}
+
+.pg-bet-meta-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pg-peek-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(214, 180, 106, 0.35);
+  background: rgba(214, 180, 106, 0.12);
+  color: #ecd69f;
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pg-bet-rem-val {
+  font-size: 0.92rem;
+  color: #8e8ca3;
+}
+
+.pg-bet-rem-val strong {
+  font-size: 1.06rem;
+  color: #ffffff;
+}
+
+.pg-point-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pg-point-card {
+  padding: 8px 8px;
+  border-radius: 12px;
+  background: #1b1a27;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pg-point-card[data-focused='true'] {
+  border-color: #f5cc4c;
+  background: rgba(245, 204, 76, 0.08);
+  box-shadow: 0 0 16px rgba(245, 204, 76, 0.18);
+}
+
+.pg-point-card-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #9e9cb4;
+}
+
+.pg-point-card[data-focused='true'] .pg-point-card-label {
+  color: #f5cc4c;
+}
+
+.pg-point-card-val {
+  font-size: 1.46rem;
+  font-weight: 800;
+  line-height: 1.05;
+  color: #ffffff;
+}
+
+.pg-point-card[data-focused='true'] .pg-point-card-val {
+  color: #f5cc4c;
+}
+
+.pg-stepper-btns {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.pg-step-btn {
+  height: 35px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #262537;
+  color: #f3f2f8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pg-step-btn:hover:not(:disabled) {
+  background: #333249;
+}
+
+.pg-step-btn:disabled {
+  opacity: 0.34;
+  cursor: not-allowed;
+}
+
+.pg-confirm-bid-btn {
+  width: 100%;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid rgba(167, 139, 250, 0.5);
+  background: linear-gradient(180deg, #9366ff 0%, #7c4dff 100%);
+  color: #ffffff;
+  font-size: 0.96rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  box-shadow: 0 6px 22px rgba(124, 77, 255, 0.42);
+}
+
+.pg-confirm-bid-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pg-bid-locked-banner {
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(18, 48, 38, 0.56);
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  color: #d1fae5;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+/* ==================== HANDHELD CONTROLLER VIEW (TV_AND_MOBILE) ==================== */
+.pg-controller {
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pg-ctrl-bet-card {
+  padding: 14px;
+  border-radius: 14px;
+  background: #14131e;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pg-ctrl-role-note {
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #f4d27a;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(214, 180, 106, 0.1);
+  border: 1px solid rgba(214, 180, 106, 0.25);
+}
+
+.pg-ctrl-wait-card {
+  padding: 28px 18px;
+  border-radius: 14px;
+  background: rgba(20, 20, 32, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.pg-ctrl-wait-card strong {
+  font-size: 1.05rem;
+  color: #f6f5fb;
+}
+
+.pg-ctrl-wait-card span {
+  font-size: 0.82rem;
+  color: #9e9cb4;
+}
+
+/* ==================== MOBILE BREAKPOINT (< 640px) ==================== */
+@media (max-width: 639px) {
+  .pg-stage {
+    padding: 8px 10px 10px;
+    gap: 6px;
+  }
+  .pg-pcard {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  .pg-pcard-line1 {
+    gap: 5px;
+  }
+  .pg-pname {
+    font-size: 0.8rem;
+  }
+  .pg-self-tag {
+    display: none;
+  }
+  .pg-points-pill {
+    font-size: 0.76rem;
+  }
+  .pg-goban-perspective {
+    max-width: 344px;
+  }
+  .pg-goban-perspective[data-tilted='true'] {
+    max-width: 262px;
+  }
+  .pg-goban-frame {
+    border-width: 6px;
+  }
+  .pg-bet-drawer {
+    padding: 3px 10px 9px;
+  }
+  .pg-bet-inner {
+    gap: 6px;
+  }
+  .pg-point-cards {
+    gap: 6px;
+  }
+  .pg-point-card {
+    padding: 6px 5px;
+    gap: 4px;
+  }
+  .pg-point-card-val {
+    font-size: 1.32rem;
+  }
+  .pg-step-btn {
+    height: 36px;
+  }
+  .pg-confirm-bid-btn {
+    height: 42px;
+  }
+}

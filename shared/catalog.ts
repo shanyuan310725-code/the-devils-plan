@@ -298,7 +298,7 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
     category: '點數盲標・五子棋',
     minPlayers: 2,
     maxPlayers: 2,
-    playable: false,
+    playable: true,
     supportsTeam: false,
     matchKinds: ['FINAL_MATCH', 'PRISON_MATCH', 'QUICK_MATCH'],
     accentColor: '#D4AF37',

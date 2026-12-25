@@ -29,8 +29,8 @@ import {
   ColorLinkBoard,
   EquationTowerBoard,
   GradationBoard,
-  PointGomokuBoard,
 } from './SiteGamesB.tsx';
+import { PointGomokuBoard } from './PointGomokuBoard.tsx';
 import { HitStayBoard } from './HitStayBoard.tsx';
 
 export function extractMatchReadyAndTurn(room: ProjectedRoomView): {
@@ -270,7 +270,8 @@ export const MatchBoardRouter: React.FC<MatchBoardRouterProps> = ({ room, isTv, 
         match.gameId !== 'traffic_light' &&
         match.gameId !== 'cube_count' &&
         match.gameId !== 'fence_loop' &&
-        match.gameId !== 'rectangle_count' && (
+        match.gameId !== 'rectangle_count' &&
+        match.gameId !== 'point_gomoku' && (
         <PlayerSeatStrip
           players={effectiveRoom.players}
           participantIds={activePodPlayerIds}

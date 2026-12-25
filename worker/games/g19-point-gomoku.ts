@@ -24,6 +24,8 @@ export interface PointGomokuState {
   maxRounds: number;
   size: number;
   subPhase: PointGomokuSubPhase;
+  phaseStartedAt: number;
+  phaseDurationMs: number;
   phaseEndsAt: number;
   seatIds: string[];
   chooserId: string;
@@ -467,6 +469,8 @@ function resolveBids(
   state.gameEnded = hasExactFive || noLineLeft || state.round >= state.maxRounds;
 
   state.subPhase = 'REVEAL';
+  state.phaseStartedAt = now;
+  state.phaseDurationMs = REVEAL_MS;
   state.phaseEndsAt = now + REVEAL_MS;
 
   if (hasExactFive) {
@@ -493,9 +497,10 @@ export const pointGomokuCartridge: ServerGameCartridge<PointGomokuState> = {
   id: 'point_gomoku',
 
   init({ players, now }) {
-    const seatIds = players.slice(0, 2).map((p) => p.id);
-    const chooserId =
-      seatIds.length >= 2 && Math.random() < 0.5 ? seatIds[1] : seatIds[0];
+    const rawIds = players.slice(0, 2).map((p) => p.id);
+    const seatIds =
+      rawIds.length >= 2 && Math.random() < 0.5 ? [rawIds[1], rawIds[0]] : rawIds;
+    const chooserId = seatIds[0];
 
     const points: Record<string, number> = {};
     const carryover: Record<string, number> = {};
@@ -513,6 +518,8 @@ export const pointGomokuCartridge: ServerGameCartridge<PointGomokuState> = {
         maxRounds: MAX_ROUNDS,
         size: BOARD_SIZE,
         subPhase: 'SELECT',
+        phaseStartedAt: now,
+        phaseDurationMs: SELECT_MS,
         phaseEndsAt,
         seatIds,
         chooserId,
@@ -528,7 +535,7 @@ export const pointGomokuCartridge: ServerGameCartridge<PointGomokuState> = {
       },
       finished: false,
       nextAlarmAt: phaseEndsAt,
-      announcement: `第 1 回合開始，經擲幣決定由 ${getPlayerName(players, chooserId)} 擔任選點者，請選出相連的 3 格空位。`,
+      announcement: `第 1 回合開始，經擲硬幣決定由 ${getPlayerName(players, chooserId)}（黑棋）擔任選擇玩家，請選出連續的 3 個空點。`,
     };
   },
 
@@ -551,12 +558,14 @@ export const pointGomokuCartridge: ServerGameCartridge<PointGomokuState> = {
       state.selectedCells = validCells;
       state.bids = {};
       state.subPhase = 'BID';
+      state.phaseStartedAt = now;
+      state.phaseDurationMs = BID_MS;
       state.phaseEndsAt = now + BID_MS;
       return {
         state,
         finished: false,
         nextAlarmAt: state.phaseEndsAt,
-        announcement: `${getPlayerName(players, playerId)} 已選定 3 格連線位置。請雙方秘密分配點數（每格至少 1 點，平手由非選點者獲勝）。`,
+        announcement: `${getPlayerName(players, playerId)} 已選定連續 3 個點。請雙方秘密分配點數（每點至少 1 點，平手由非選擇玩家落子）。`,
       };
     }
 
@@ -610,6 +619,8 @@ export const pointGomokuCartridge: ServerGameCartridge<PointGomokuState> = {
       if (!line) {
         state.gameEnded = true;
         state.subPhase = 'REVEAL';
+        state.phaseStartedAt = now;
+        state.phaseDurationMs = REVEAL_MS;
         state.phaseEndsAt = now + REVEAL_MS;
         return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
       }
@@ -654,12 +665,14 @@ export const pointGomokuCartridge: ServerGameCartridge<PointGomokuState> = {
       state.selectedCells = autoLine;
       state.bids = {};
       state.subPhase = 'BID';
+      state.phaseStartedAt = now;
+      state.phaseDurationMs = BID_MS;
       state.phaseEndsAt = now + BID_MS;
       return {
         state,
         finished: false,
         nextAlarmAt: state.phaseEndsAt,
-        announcement: '選點超時，系統已自動選定 3 格連線。請雙方秘密分配點數。',
+        announcement: '選點超時，系統已自動選定連續 3 個點。請雙方秘密分配點數。',
       };
     }
 
@@ -685,13 +698,15 @@ export const pointGomokuCartridge: ServerGameCartridge<PointGomokuState> = {
     state.bids = {};
     state.lastPlacements = null;
     state.subPhase = 'SELECT';
+    state.phaseStartedAt = now;
+    state.phaseDurationMs = SELECT_MS;
     state.phaseEndsAt = now + SELECT_MS;
 
     return {
       state,
       finished: false,
       nextAlarmAt: state.phaseEndsAt,
-      announcement: `第 ${state.round} 回合開始，輪由 ${getPlayerName(players, state.chooserId)} 擔任選點者。`,
+      announcement: `第 ${state.round} 回合開始，輪由 ${getPlayerName(players, state.chooserId)} 擔任選擇玩家。`,
     };
   },
 
@@ -700,6 +715,8 @@ export const pointGomokuCartridge: ServerGameCartridge<PointGomokuState> = {
       round: state.round,
       size: state.size,
       subPhase: state.subPhase,
+      phaseStartedAt: state.phaseStartedAt,
+      phaseDurationMs: state.phaseDurationMs,
       phaseEndsAt: state.phaseEndsAt,
       seatIds: state.seatIds,
       chooserId: state.chooserId,
