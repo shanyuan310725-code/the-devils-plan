@@ -400,13 +400,19 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
   // ==================== LAYOUT B: Focused Tabletop Arena (/r/:code) ====================
   const allowWideStage =
     roomState.settings.displayMode === 'ALL_MOBILE' && roomState.phase !== 'LOBBY';
+  const compactMobileArena =
+    roomState.phase === 'MATCH_PLAY' && roomState.activeMatch?.gameId === 'hit_stay';
 
   return (
-    <div className={`dp-mobile-room-shell ${allowWideStage ? 'wide-capable' : ''}`}>
+    <div
+      className={`dp-mobile-room-shell ${allowWideStage ? 'wide-capable' : ''}`}
+      data-compact-arena={compactMobileArena ? 'true' : undefined}
+    >
       <FloatingEmoteLayer emotes={liveEmotes} hidden={hideEmotes} />
       {renderStandingsDrawer()}
 
       <header
+        className="dp-mobile-room-header"
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -506,6 +512,7 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
 
       {roomState.announcement && roomState.phase === 'MATCH_PLAY' && (
         <div
+          className="dp-match-announce"
           style={{
             textAlign: 'center',
             fontSize: '0.78rem',

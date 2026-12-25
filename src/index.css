@@ -4872,7 +4872,81 @@ button:disabled {
   color: #a5a3b3;
 }
 
-/* Betting Controls */
+/* Flying Chip Overlay + Pot Impact Animations (matching devilsplan.jaehan.blog) */
+.hs-flying-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 22;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+@keyframes hs-chip-fly {
+  0% {
+    left: var(--hs-from-x);
+    top: var(--hs-from-y);
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.75);
+  }
+  12% {
+    opacity: 1;
+  }
+  55% {
+    transform: translate(-50%, -82%) scale(1.18);
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    left: var(--hs-to-x);
+    top: var(--hs-to-y);
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+}
+
+.hs-flying-chip {
+  position: absolute;
+  left: var(--hs-from-x);
+  top: var(--hs-from-y);
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 6px 12px rgba(10, 4, 28, 0.72));
+  animation: hs-chip-fly 0.56s cubic-bezier(0.22, 0.85, 0.34, 1) both;
+}
+
+@keyframes hs-pile-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.48);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+.hs-pile-chip {
+  animation: hs-pile-in 0.22s ease-out both;
+}
+
+@keyframes hs-pot-bump {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.32);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.hs-pot-bump {
+  display: inline-flex;
+  animation: hs-pot-bump 0.32s ease-out both;
+}
+
+/* Betting Controls (1:1 devilsplan.jaehan.blog raise box with glowing chip stack) */
 .hs-bet-area {
   display: flex;
   flex-direction: column;
@@ -4880,37 +4954,82 @@ button:disabled {
 }
 
 .hs-raise-box {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(14, 14, 22, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 7px;
 }
 
-.hs-raise-meta {
-  display: flex;
-  justify-content: space-between;
+.hs-raise-top {
+  display: grid;
+  grid-template-columns: auto 58px minmax(0, 1fr);
   align-items: center;
-  font-size: 0.78rem;
-  color: #a5a3b3;
+  gap: 10px;
 }
 
-.hs-raise-meta strong {
-  color: #f5f3fa;
+.hs-raise-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.hs-raise-title {
+  font-size: 0.7rem;
+  color: #9e9cb3;
+  font-weight: 600;
+}
+
+.hs-raise-val-row {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.hs-raise-target {
+  font-size: 1.24rem;
+  font-weight: 800;
+  color: #c4b5fd;
 }
 
 .hs-raise-pay {
-  color: #c4b5fd;
+  font-size: 0.7rem;
+  color: #b8b6cc;
   font-weight: 700;
 }
 
-.hs-slider-row {
+.hs-raise-stack {
   display: flex;
   align-items: center;
+  justify-content: center;
+}
+
+.hs-raise-stack-svg {
+  width: 56px;
+  height: 40px;
+  display: block;
+}
+
+.hs-raise-slider-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hs-raise-cap {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.7rem;
+  color: #9e9cb3;
 }
 
 .hs-slider {
   width: 100%;
   accent-color: #8b5cf6;
   cursor: pointer;
+  margin: 0;
 }
 
 .hs-step-grid {
@@ -4920,10 +5039,10 @@ button:disabled {
 }
 
 .hs-step-btn {
-  height: 30px;
-  border-radius: 6px;
+  height: 32px;
+  border-radius: 7px;
   border: 1px solid #30303d;
-  background: #252530;
+  background: #23232f;
   color: #f5f3fa;
   font-size: 0.82rem;
   font-weight: 700;
@@ -4952,14 +5071,14 @@ button:disabled {
 }
 
 .hs-act-fold {
-  background: #252530;
-  border: 1px solid #30303d;
-  color: #a5a3b3;
+  background: rgba(68, 26, 36, 0.72);
+  border: 1px solid rgba(239, 68, 68, 0.32);
+  color: #f4d3d8;
 }
 
 .hs-act-fold:hover {
-  color: #f5f3fa;
-  border-color: #666575;
+  color: #ffffff;
+  border-color: rgba(239, 68, 68, 0.65);
 }
 
 .hs-act-call {
@@ -4999,72 +5118,118 @@ button:disabled {
   cursor: not-allowed;
 }
 
+/* Mobile 390x844 Zero-Scroll Calibration (1:1 devilsplan.jaehan.blog final_step_58.png) */
 @media (max-width: 720px) {
+  .dp-mobile-room-shell[data-compact-arena='true'] {
+    padding: 6px 8px 8px;
+    gap: 5px;
+  }
+  .dp-mobile-room-shell[data-compact-arena='true'] .dp-mobile-room-header {
+    top: 4px !important;
+  }
+  .dp-mobile-room-shell[data-compact-arena='true'] .dp-match-announce {
+    display: none;
+  }
+  .hs-stage {
+    gap: 5px;
+  }
+  .hs-breadcrumb {
+    font-size: 0.76rem;
+    line-height: 1.25;
+  }
   .hs-felt {
-    min-height: 356px;
-    padding: 10px 8px;
+    min-height: 282px;
+    padding: 8px 6px;
     border-width: 3px;
+    border-radius: 12px;
   }
   .hs-felt-grid {
-    gap: 6px;
-  }
-  .hs-seat-wrap {
-    width: 96px;
-  }
-  .hs-tile {
-    min-height: 84px;
-    padding: 6px 4px;
     gap: 4px;
   }
+  .hs-seat-wrap {
+    width: 92px;
+  }
+  .hs-tile {
+    min-height: 76px;
+    padding: 5px 4px;
+    gap: 3px;
+  }
+  .hs-tile-name {
+    font-size: 0.68rem;
+  }
   .hs-card[data-size='sm'] {
-    width: 24px;
-    height: 36px;
+    width: 20px;
+    height: 30px;
+    border-radius: 3px;
   }
   .hs-card[data-size='sm'] .hs-card-face {
-    font-size: 0.72rem;
+    font-size: 0.68rem;
   }
   .hs-card[data-size='md'] {
-    width: 38px;
-    height: 57px;
+    width: 30px;
+    height: 45px;
   }
   .hs-card[data-size='xl'] {
-    width: 56px;
-    height: 84px;
-    padding: 4px;
+    width: 44px;
+    height: 66px;
+    padding: 3px;
+    border-radius: 5px;
   }
   .hs-card[data-size='xl'] .hs-card-face {
-    font-size: 1.45rem;
+    font-size: 1.28rem;
   }
   .hs-limit-tri {
-    width: 64px;
-    height: 56px;
+    width: 54px;
+    height: 47px;
   }
   .hs-limit-num {
-    font-size: 1.3rem;
+    font-size: 1.18rem;
+  }
+  .hs-limit-caption {
+    font-size: 0.64rem;
   }
   .hs-table-mid {
     flex-direction: column;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
   }
   .hs-pot-pile {
-    width: 116px;
-    height: 52px;
+    width: 118px;
+    height: 40px;
   }
   .hs-chip-lg {
-    width: 19px;
-    height: 19px;
+    width: 21px;
+    height: 21px;
   }
-  .hs-hand-tray {
-    min-height: 94px;
-    padding: 8px;
+  .hs-panel {
+    padding: 8px 10px 9px;
     gap: 6px;
   }
+  .hs-hand-tray {
+    min-height: 76px;
+    padding: 5px 8px;
+    gap: 5px;
+  }
+  .hs-raise-box {
+    padding: 7px 9px;
+    gap: 6px;
+  }
+  .hs-raise-top {
+    gap: 8px;
+  }
+  .hs-raise-stack-svg {
+    width: 50px;
+    height: 36px;
+  }
+  .hs-step-btn {
+    height: 32px;
+    font-size: 0.78rem;
+  }
   .hs-big-btn {
-    height: 54px;
+    height: 48px;
   }
   .hs-act-btn {
-    height: 42px;
+    height: 44px;
     font-size: 0.86rem;
   }
 }

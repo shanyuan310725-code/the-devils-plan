@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { PlayerProfile } from '../../../shared/types.ts';
 import { soundEngine } from '../../audio/soundEngine.ts';
 import type { GameViewProps } from './BrainMassGames.tsx';
@@ -68,6 +68,15 @@ interface HitStayPrivateView {
   betCap?: number;
 }
 
+interface FlyingChip {
+  id: string;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  delayMs: number;
+}
+
 const TEAM_COLORS = [
   '#ef4444',
   '#f97316',
@@ -113,6 +122,49 @@ const PurpleChipSvg: React.FC<{ size?: 'sm' | 'lg' }> = ({ size = 'sm' }) => (
     <circle cx="12" cy="12" r="3.2" fill="#7e22ce" />
   </svg>
 );
+
+/** Glowing stacked purple casino chips inside raise box matching devilsplan.jaehan.blog */
+const RaiseChipStackSvg: React.FC<{ count: number }> = ({ count }) => {
+  const visible = Math.max(1, Math.min(6, Math.ceil(count / 2)));
+  return (
+    <svg viewBox="0 0 64 46" className="hs-raise-stack-svg" aria-hidden="true">
+      <defs>
+        <radialGradient id="hsChipGlow" cx="50%" cy="62%" r="50%">
+          <stop offset="0%" stopColor="rgba(168, 85, 247, 0.65)" />
+          <stop offset="100%" stopColor="rgba(168, 85, 247, 0)" />
+        </radialGradient>
+      </defs>
+      <ellipse cx="32" cy="36" rx="28" ry="10" fill="url(#hsChipGlow)" />
+      {Array.from({ length: visible }, (_, idx) => {
+        const cy = 34 - idx * 4.5;
+        return (
+          <g key={idx}>
+            <ellipse cx="32" cy={cy + 2.4} rx="20" ry="7.4" fill="#581c87" />
+            <ellipse
+              cx="32"
+              cy={cy}
+              rx="20"
+              ry="7.4"
+              fill="#9333ea"
+              stroke="#f5f3fa"
+              strokeWidth="1.2"
+              strokeDasharray="5 3.5"
+            />
+            <ellipse
+              cx="32"
+              cy={cy}
+              rx="12.5"
+              ry="4.2"
+              fill="#a855f7"
+              stroke="rgba(255,255,255,0.65)"
+              strokeWidth="0.8"
+            />
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
 
 /** Cream paper card (back with diamond, positive cream, inverted matte black -1, striped hidden frame) */
 const HsCard: React.FC<{
@@ -183,6 +235,7 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
   const priv = (room.gamePrivateView ?? {}) as HitStayPrivateView;
 
   const [nowTs, setNowTs] = useState(() => Date.now());
+  const [flyingChips, setFlyingChips] = useState<FlyingChip[]>([]);
   const [raiseState, setRaiseState] = useState<{ key: string; val: number }>({
     key: '',
     val: 1,
@@ -191,6 +244,16 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
     round: 0,
     open: false,
   });
+
+  const prevFxRef = useRef<{
+    round: number;
+    subPhase: HitStaySubPhase | null;
+    pot: number;
+    stakes: Record<string, number>;
+    openTotal: number;
+    foldedCount: number;
+    wasMyTurn: boolean;
+  } | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowTs(Date.now()), 120);
@@ -210,6 +273,233 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
     });
     return map;
   }, [pub?.seatIds]);
+
+  const seatLayout = useMemo(() => {
+    const seatIds = pub?.seatIds ?? [];
+    const selfIdLocal = room.selfId;
+    const selfSeatedLocal = Boolean(selfIdLocal && seatIds.includes(selfIdLocal));
+    const oppIds = (() => {
+      if (!selfSeatedLocal || isTv || !selfIdLocal) return seatIds;
+      const idx = seatIds.indexOf(selfIdLocal);
+      const ordered: string[] = [];
+      for (let step = 1; step < seatIds.length; step++) {
+        ordered.push(seatIds[(idx + step) % seatIds.length]);
+      }
+      return ordered;
+    })();
+
+    let leftId: string | null = null;
+    let rightId: string | null = null;
+    let topIds: string[] = [];
+    let bottomIds: string[] = [];
+
+    if (isTv) {
+      const n = oppIds.length;
+      if (n === 1) {
+        topIds = [oppIds[0]];
+      } else if (n === 2) {
+        leftId = oppIds[0];
+        rightId = oppIds[1];
+      } else if (n === 3) {
+        topIds = [oppIds[0]];
+        rightId = oppIds[1];
+        leftId = oppIds[2];
+      } else if (n === 4) {
+        topIds = [oppIds[0]];
+        rightId = oppIds[1];
+        bottomIds = [oppIds[2]];
+        leftId = oppIds[3];
+      } else if (n === 5) {
+        topIds = [oppIds[0], oppIds[1]];
+        rightId = oppIds[2];
+        bottomIds = [oppIds[3]];
+        leftId = oppIds[4];
+      } else if (n >= 6) {
+        const topCount = Math.ceil((n - 2) / 2);
+        topIds = oppIds.slice(0, topCount);
+        rightId = oppIds[topCount];
+        bottomIds = oppIds.slice(topCount + 1, n - 1);
+        leftId = oppIds[n - 1];
+      }
+    } else if (oppIds.length === 1) {
+      topIds = [oppIds[0]];
+    } else if (oppIds.length === 2) {
+      leftId = oppIds[0];
+      rightId = oppIds[1];
+    } else if (oppIds.length >= 3) {
+      leftId = oppIds[0];
+      rightId = oppIds[oppIds.length - 1];
+      topIds = oppIds.slice(1, oppIds.length - 1);
+    }
+
+    const anchors: Record<string, { x: number; y: number }> = {};
+    topIds.forEach((pid, idx) => {
+      const x = topIds.length === 1 ? 50 : 28 + (idx / (topIds.length - 1)) * 44;
+      anchors[pid] = { x, y: 15 };
+    });
+    if (leftId) anchors[leftId] = { x: 14, y: 54 };
+    if (rightId) anchors[rightId] = { x: 86, y: 54 };
+    bottomIds.forEach((pid, idx) => {
+      const x = bottomIds.length === 1 ? 50 : 32 + (idx / (bottomIds.length - 1)) * 36;
+      anchors[pid] = { x, y: 86 };
+    });
+    if (!isTv && selfIdLocal && selfSeatedLocal) {
+      anchors[selfIdLocal] = { x: 50, y: 94 };
+    }
+
+    return { leftId, rightId, topIds, bottomIds, anchors };
+  }, [pub?.seatIds, room.selfId, isTv]);
+
+  // Reactive Flying Chip & Casino SFX Synchronizer
+  useEffect(() => {
+    if (!pub || pub.subPhase === 'DRAW_ORDER') {
+      prevFxRef.current = null;
+      return;
+    }
+
+    const stakesNow: Record<string, number> = { ...(pub.roundStakes ?? pub.bets ?? {}) };
+    const openTotal = Object.values(pub.openCards ?? {}).reduce(
+      (acc, arr) => acc + (arr?.length ?? 0),
+      0
+    );
+    const foldedCount = pub.foldedIds.length;
+    const myTurnNow = Boolean(
+      !isTv &&
+        canAct &&
+        room.selfId &&
+        pub.activePlayerId === room.selfId &&
+        (pub.subPhase === 'BET_1' || pub.subPhase === 'BET_2' || pub.subPhase === 'HIT_STAY')
+    );
+
+    const prev = prevFxRef.current;
+    prevFxRef.current = {
+      round: pub.round,
+      subPhase: pub.subPhase,
+      pot: pub.pot,
+      stakes: stakesNow,
+      openTotal,
+      foldedCount,
+      wasMyTurn: myTurnNow,
+    };
+
+    if (!prev) return;
+
+    const potAnchor = { x: 54, y: 66 };
+    const spawned: FlyingChip[] = [];
+    const batchStamp = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+    // 1. Dice roll finished -> cards dealt + ante chips settle into pot
+    if (prev.subPhase === 'ROLL_DICE' && pub.subPhase === 'REVEAL_ONE') {
+      [0, 110, 220].forEach((ms) => {
+        window.setTimeout(() => soundEngine.play('card_deal'), ms);
+      });
+      pub.seatIds.forEach((pid, idx) => {
+        if (pub.eliminatedOrder.includes(pid)) return;
+        const from = seatLayout.anchors[pid] ?? { x: 50, y: 50 };
+        spawned.push({
+          id: `${batchStamp}-ante-${idx}`,
+          fromX: from.x,
+          fromY: from.y,
+          toX: potAnchor.x + ((idx % 3) - 1) * 3,
+          toY: potAnchor.y,
+          delayMs: idx * 70,
+        });
+      });
+      if (spawned.length > 0) {
+        window.setTimeout(() => soundEngine.play('chip'), 140);
+      }
+    } else if (pub.round === prev.round && pub.pot > prev.pot) {
+      // 2. Bet / Call / Raise chips flying from contributing seats into POT
+      let totalChipsSpawned = 0;
+      for (const pid of pub.seatIds) {
+        const delta = (stakesNow[pid] ?? 0) - (prev.stakes[pid] ?? 0);
+        if (delta > 0) {
+          const from = seatLayout.anchors[pid] ?? { x: 50, y: 50 };
+          const chipCount = Math.min(5, delta);
+          for (let i = 0; i < chipCount; i++) {
+            spawned.push({
+              id: `${batchStamp}-bet-${pid}-${i}`,
+              fromX: from.x,
+              fromY: from.y,
+              toX: potAnchor.x + (i - (chipCount - 1) / 2) * 2.5,
+              toY: potAnchor.y + ((i % 2) * 2 - 1),
+              delayMs: totalChipsSpawned * 55,
+            });
+            totalChipsSpawned += 1;
+          }
+        }
+      }
+      const clinkCount = Math.min(3, Math.max(1, totalChipsSpawned));
+      for (let i = 0; i < clinkCount; i++) {
+        window.setTimeout(() => soundEngine.play('chip'), i * 75);
+      }
+    }
+
+    // 3. Showdown payout chips flying from POT to winners + win/bust SFX
+    if (prev.subPhase !== 'SHOWDOWN' && pub.subPhase === 'SHOWDOWN' && pub.showdown) {
+      const winners = pub.showdown.filter((e) => e.wonChips > 0);
+      winners.forEach((w, wIdx) => {
+        const dest = seatLayout.anchors[w.playerId] ?? { x: 50, y: 50 };
+        const count = Math.min(5, Math.max(2, Math.ceil(w.wonChips / 3)));
+        for (let i = 0; i < count; i++) {
+          spawned.push({
+            id: `${batchStamp}-win-${wIdx}-${i}`,
+            fromX: potAnchor.x,
+            fromY: potAnchor.y,
+            toX: dest.x,
+            toY: dest.y,
+            delayMs: 260 + i * 70,
+          });
+        }
+      });
+
+      const selfEntry = room.selfId
+        ? pub.showdown.find((e) => e.playerId === room.selfId)
+        : null;
+      if (selfEntry && selfEntry.wonChips > 0) {
+        window.setTimeout(() => soundEngine.play('chip_win'), 220);
+      } else if (selfEntry?.busted) {
+        window.setTimeout(() => soundEngine.play('bust'), 180);
+      } else if (winners.length > 0) {
+        window.setTimeout(() => soundEngine.play('chip_win'), 260);
+      }
+    }
+
+    // 4. Card reveal / HIT deal SFX
+    if (pub.round === prev.round && openTotal > prev.openTotal && pub.subPhase !== 'SHOWDOWN') {
+      soundEngine.play('card_deal');
+    }
+
+    // 5. Fold SFX
+    if (pub.round === prev.round && foldedCount > prev.foldedCount) {
+      soundEngine.play('fold');
+    }
+
+    // 6. Subtle turn alert chime when it becomes self's turn
+    if (myTurnNow && !prev.wasMyTurn) {
+      window.setTimeout(() => soundEngine.play('turn'), 120);
+    }
+
+    if (spawned.length > 0) {
+      const spawnTimer = window.setTimeout(() => {
+        setFlyingChips((cur) => [...cur.slice(-16), ...spawned]);
+      }, 0);
+      const cleanupIds = new Set(spawned.map((c) => c.id));
+      const cleanupTimer = window.setTimeout(() => {
+        setFlyingChips((cur) => cur.filter((c) => !cleanupIds.has(c.id)));
+      }, 1150);
+      return () => {
+        window.clearTimeout(spawnTimer);
+        window.clearTimeout(cleanupTimer);
+      };
+    }
+  }, [
+    pub,
+    isTv,
+    canAct,
+    room.selfId,
+    seatLayout.anchors,
+  ]);
 
   if (!pub) return null;
 
@@ -239,60 +529,12 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
   const isSelfStayed = Boolean(selfId && pub.stayedIds.includes(selfId));
   const isMyTurn = Boolean(!isTv && canAct && selfId && pub.activePlayerId === selfId);
 
-  // Rotate seats clockwise relative to self so opponents sit Left -> Top -> Right; TV seats ALL players symmetrically!
-  const opponentIds = (() => {
-    if (!selfSeated || isTv || !selfId) return pub.seatIds;
-    const idx = pub.seatIds.indexOf(selfId);
-    const ordered: string[] = [];
-    for (let step = 1; step < pub.seatIds.length; step++) {
-      ordered.push(pub.seatIds[(idx + step) % pub.seatIds.length]);
-    }
-    return ordered;
-  })();
-
-  let leftSeatId: string | null = null;
-  let rightSeatId: string | null = null;
-  let topSeatIds: string[] = [];
-  let bottomSeatIds: string[] = [];
-
-  if (isTv) {
-    const n = opponentIds.length;
-    if (n === 1) {
-      topSeatIds = [opponentIds[0]];
-    } else if (n === 2) {
-      leftSeatId = opponentIds[0];
-      rightSeatId = opponentIds[1];
-    } else if (n === 3) {
-      topSeatIds = [opponentIds[0]];
-      rightSeatId = opponentIds[1];
-      leftSeatId = opponentIds[2];
-    } else if (n === 4) {
-      topSeatIds = [opponentIds[0]];
-      rightSeatId = opponentIds[1];
-      bottomSeatIds = [opponentIds[2]];
-      leftSeatId = opponentIds[3];
-    } else if (n === 5) {
-      topSeatIds = [opponentIds[0], opponentIds[1]];
-      rightSeatId = opponentIds[2];
-      bottomSeatIds = [opponentIds[3]];
-      leftSeatId = opponentIds[4];
-    } else if (n >= 6) {
-      const topCount = Math.ceil((n - 2) / 2);
-      topSeatIds = opponentIds.slice(0, topCount);
-      rightSeatId = opponentIds[topCount];
-      bottomSeatIds = opponentIds.slice(topCount + 1, n - 1);
-      leftSeatId = opponentIds[n - 1];
-    }
-  } else if (opponentIds.length === 1) {
-    topSeatIds = [opponentIds[0]];
-  } else if (opponentIds.length === 2) {
-    leftSeatId = opponentIds[0];
-    rightSeatId = opponentIds[1];
-  } else if (opponentIds.length >= 3) {
-    leftSeatId = opponentIds[0];
-    rightSeatId = opponentIds[opponentIds.length - 1];
-    topSeatIds = opponentIds.slice(1, opponentIds.length - 1);
-  }
+  const {
+    leftId: leftSeatId,
+    rightId: rightSeatId,
+    topIds: topSeatIds,
+    bottomIds: bottomSeatIds,
+  } = seatLayout;
 
   // Countdown bar
   const isRollingDice = pub.subPhase === 'ROLL_DICE';
@@ -579,6 +821,27 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
       ) : (
       /* Royal Violet Felt Casino Table */
       <div className="hs-felt">
+        {flyingChips.length > 0 && (
+          <div className="hs-flying-layer" aria-hidden="true">
+            {flyingChips.map((chip) => (
+              <span
+                key={chip.id}
+                className="hs-flying-chip"
+                style={
+                  {
+                    '--hs-from-x': `${chip.fromX}%`,
+                    '--hs-from-y': `${chip.fromY}%`,
+                    '--hs-to-x': `${chip.toX}%`,
+                    '--hs-to-y': `${chip.toY}%`,
+                    animationDelay: `${chip.delayMs}ms`,
+                  } as React.CSSProperties
+                }
+              >
+                <PurpleChipSvg size="lg" />
+              </span>
+            ))}
+          </div>
+        )}
         {isRollingDice && (
           <div className="hs-dice-overlay">
             <HitStayDiceCanvas
@@ -653,7 +916,10 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
                 </div>
                 <div className="hs-pot-readout" aria-label={`底池 ${pub.pot}`}>
                   <span className="hs-pot-label font-display">POT</span>
-                  <span className="hs-stake-badge hs-pot-badge tabular">
+                  <span
+                    key={`pot-${pub.pot}`}
+                    className="hs-stake-badge hs-pot-badge hs-pot-bump tabular"
+                  >
                     {pub.pot}
                   </span>
                 </div>
@@ -798,7 +1064,7 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
                       onClick={
                         canPickReveal
                           ? () => {
-                              soundEngine.play('lock');
+                              soundEngine.play('flip');
                               onAction({ type: 'REVEAL_CARD', cardIndex: idx });
                             }
                           : controllerOnly && pub.subPhase !== 'SHOWDOWN'
@@ -831,22 +1097,38 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
             <div className="hs-bet-area">
               {maxRaise > 0 && (
                 <div className="hs-raise-box">
-                  <div className="hs-raise-meta tabular">
-                    <span>
-                      加注目標 <strong>{pub.currentBet + raiseBy}</strong>（上限 {betCap}）
-                    </span>
-                    <span className="hs-raise-pay">本次下注 +{totalRaisePay}</span>
-                  </div>
-                  <div className="hs-slider-row">
-                    <input
-                      type="range"
-                      min={1}
-                      max={maxRaise}
-                      value={raiseBy}
-                      aria-label="加注籌碼數"
-                      className="hs-slider"
-                      onChange={(e) => setRaiseClamped(Number(e.target.value))}
-                    />
+                  <div className="hs-raise-top">
+                    <div className="hs-raise-info tabular">
+                      <span className="hs-raise-title">
+                        {canCheck ? '下注目標' : '加注目標'}
+                      </span>
+                      <div className="hs-raise-val-row">
+                        <strong className="hs-raise-target font-display">
+                          {pub.currentBet + raiseBy}
+                        </strong>
+                        <span className="hs-raise-pay">本次下注 +{totalRaisePay}</span>
+                      </div>
+                    </div>
+
+                    <div className="hs-raise-stack">
+                      <RaiseChipStackSvg count={totalRaisePay} />
+                    </div>
+
+                    <div className="hs-raise-slider-col">
+                      <div className="hs-raise-cap tabular">
+                        <span>{pub.currentBet + raiseBy}</span>
+                        <span>上限 {betCap}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={1}
+                        max={maxRaise}
+                        value={raiseBy}
+                        aria-label="加注籌碼數"
+                        className="hs-slider"
+                        onChange={(e) => setRaiseClamped(Number(e.target.value))}
+                      />
+                    </div>
                   </div>
                   <div className="hs-step-grid">
                     {[
@@ -860,7 +1142,7 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
                         type="button"
                         className="hs-step-btn tabular"
                         onClick={() => {
-                          soundEngine.play('click');
+                          soundEngine.play('chip');
                           setRaiseClamped(raiseBy + btn.delta);
                         }}
                       >
@@ -876,7 +1158,7 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
                   type="button"
                   className="hs-act-btn hs-act-fold"
                   onClick={() => {
-                    soundEngine.play('click');
+                    soundEngine.play('fold');
                     onAction({ type: 'BET', move: 'fold' });
                   }}
                 >
@@ -887,7 +1169,7 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
                   type="button"
                   className={`hs-act-btn ${isAllInCall ? 'hs-act-allin' : 'hs-act-call'}`}
                   onClick={() => {
-                    soundEngine.play('lock');
+                    soundEngine.play(canCheck ? 'click' : 'chip');
                     onAction({ type: 'BET', move: canCheck ? 'check' : 'call' });
                   }}
                 >
@@ -903,11 +1185,15 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
                   className="hs-act-btn hs-act-raise"
                   disabled={maxRaise <= 0}
                   onClick={() => {
-                    soundEngine.play('lock');
+                    soundEngine.play('chip');
                     onAction({ type: 'BET', move: 'raise', raiseBy });
                   }}
                 >
-                  {maxRaise > 0 ? `加注 +${totalRaisePay}` : '加注'}
+                  {maxRaise > 0
+                    ? `${canCheck ? '下注' : '加注'} +${totalRaisePay}`
+                    : canCheck
+                    ? '下注'
+                    : '加注'}
                 </button>
               </div>
             </div>
@@ -920,7 +1206,7 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
                 className="hs-big-btn"
                 disabled={pub.deckRemaining <= 0}
                 onClick={() => {
-                  soundEngine.play('lock');
+                  soundEngine.play('card_deal');
                   onAction({ type: 'HIT_OR_STAY', choice: 'hit' });
                 }}
               >

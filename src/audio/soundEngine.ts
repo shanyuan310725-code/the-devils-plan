@@ -3,6 +3,12 @@ export type SfxKind =
   | 'click'
   | 'flip'
   | 'dice'
+  | 'chip'
+  | 'chip_win'
+  | 'card_deal'
+  | 'fold'
+  | 'turn'
+  | 'bust'
   | 'lock'
   | 'success'
   | 'error'
@@ -70,6 +76,28 @@ class SoundEngine {
       osc.stop(now + delay + dur + 0.02);
     };
 
+    const noiseBurst = (dur: number, centerHz: number, q: number, vol: number, delay = 0) => {
+      const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp((-i / sampleCount) * 4.2);
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(centerHz, now + delay);
+      filter.Q.setValueAtTime(q, now + delay);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(vol, now + delay);
+      g.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(this.masterGain!);
+      src.start(now + delay);
+    };
+
     switch (kind) {
       case 'click':
         tone(620, 420, 0.06, 'sine', 0.14);
@@ -80,10 +108,43 @@ class SoundEngine {
         break;
       case 'flip':
         tone(320, 760, 0.11, 'sine', 0.18);
+        noiseBurst(0.055, 2200, 1.4, 0.14, 0);
+        break;
+      case 'card_deal':
+        noiseBurst(0.07, 1850, 1.1, 0.22, 0);
+        tone(380, 210, 0.045, 'triangle', 0.09, 0.01);
         break;
       case 'dice':
         tone(540, 180, 0.045, 'triangle', 0.22, 0);
         tone(920, 310, 0.032, 'sine', 0.14, 0.015);
+        break;
+      case 'chip':
+        // Crisp clay/ceramic casino chip clink
+        tone(2280, 1980, 0.042, 'sine', 0.18, 0);
+        tone(3420, 2940, 0.034, 'triangle', 0.11, 0.008);
+        tone(420, 190, 0.03, 'triangle', 0.12, 0);
+        break;
+      case 'chip_win':
+        // Cascading stack of winning chips + warm chord
+        [0, 0.075, 0.15, 0.225].forEach((d, i) => {
+          tone(2100 + i * 190, 1880 + i * 160, 0.045, 'sine', 0.16, d);
+          tone(3200 + i * 220, 2800 + i * 180, 0.035, 'triangle', 0.1, d + 0.01);
+        });
+        tone(523, 523, 0.24, 'triangle', 0.18, 0.14);
+        tone(659, 659, 0.26, 'triangle', 0.18, 0.2);
+        tone(784, 784, 0.34, 'triangle', 0.22, 0.26);
+        break;
+      case 'fold':
+        noiseBurst(0.09, 820, 0.9, 0.16, 0);
+        tone(240, 95, 0.12, 'sine', 0.14, 0);
+        break;
+      case 'turn':
+        tone(659, 659, 0.09, 'sine', 0.15, 0);
+        tone(880, 880, 0.14, 'sine', 0.17, 0.075);
+        break;
+      case 'bust':
+        tone(175, 62, 0.32, 'sawtooth', 0.26, 0);
+        tone(110, 48, 0.36, 'triangle', 0.28, 0.04);
         break;
       case 'lock':
         tone(220, 140, 0.18, 'sawtooth', 0.2);
