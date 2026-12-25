@@ -109,13 +109,17 @@ export const MatchBoardRouter: React.FC<MatchBoardRouterProps> = ({ room, isTv, 
   const match = room.activeMatch;
   const meta = getGameMeta(match.gameId);
 
+  const isSpectator = !isTv && room.clientRole === 'SPECTATOR';
+  const canSwitchPods = isTv || isSpectator;
+
   const canAct =
     !isTv &&
+    !isSpectator &&
     Boolean(room.selfId) &&
     match.participantIds.includes(room.selfId ?? '');
 
   const activePodId =
-    isTv && room.allPodsPublicView && room.allPodsPublicView[tvPodIdx]
+    canSwitchPods && room.allPodsPublicView && room.allPodsPublicView[tvPodIdx]
       ? room.allPodsPublicView[tvPodIdx].podId
       : room.myPodId ?? match.pods[0]?.podId;
 
@@ -130,7 +134,7 @@ export const MatchBoardRouter: React.FC<MatchBoardRouterProps> = ({ room, isTv, 
   const effectiveRoom: ProjectedRoomView = {
     ...room,
     players: activePodPlayers,
-    ...(isTv && room.allPodsPublicView && room.allPodsPublicView[tvPodIdx]
+    ...(canSwitchPods && room.allPodsPublicView && room.allPodsPublicView[tvPodIdx]
       ? { gamePublicView: room.allPodsPublicView[tvPodIdx].view }
       : {}),
   };
@@ -304,25 +308,27 @@ export const MatchBoardRouter: React.FC<MatchBoardRouterProps> = ({ room, isTv, 
         </div>
       )}
 
-      {/* Spectator Banner for Living Quarters / Exile */}
-      {!isTv && room.selfId && !canAct && (
+      {/* Spectator Banner for Late-Join Spectators / Living Quarters / Exile */}
+      {!isTv && (isSpectator || (room.selfId && !canAct)) && (
         <div
           className="dp-stone-card"
           style={{
-            padding: '9px 13px',
+            padding: '8px 13px',
             fontSize: '0.8rem',
             color: 'var(--gold-300)',
             textAlign: 'center',
             borderColor: 'var(--gold-border)',
           }}
         >
-          {room.players.find((p) => p.id === room.selfId)?.zone === 'LIVING'
+          {isSpectator
+            ? `觀戰席（${room.spectatorName || '觀戰觀眾'}）· 可點擊右下角或右上角「表情／設定」為場上玩家加油。`
+            : room.players.find((p) => p.id === room.selfId)?.zone === 'LIVING'
             ? '你目前已返回生活棟，現正觀戰監獄賽。'
             : '觀戰中。'}
         </div>
       )}
 
-      {isTv && room.allPodsPublicView && room.allPodsPublicView.length > 1 && (
+      {canSwitchPods && room.allPodsPublicView && room.allPodsPublicView.length > 1 && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {room.allPodsPublicView.map((pod, idx) => (
             <button

@@ -29,8 +29,9 @@ import type { GameRankEntry } from './games/types.ts';
 
 interface SocketMeta {
   connId: string;
-  role: 'PLAYER' | 'TV';
+  role: 'PLAYER' | 'TV' | 'SPECTATOR';
   playerId: string | null;
+  spectatorName?: string | null;
 }
 
 interface PodRuntime {
@@ -429,11 +430,22 @@ export class RoomDurableObject extends DurableObject {
     if (msg.type === 'JOIN_TV') {
       meta.role = 'TV';
       meta.playerId = null;
+      meta.spectatorName = null;
       ws.serializeAttachment(meta);
       this.sendToSocket(ws, {
         type: 'STATE_SYNC',
         state: this.projectForSocket(room, meta),
       });
+      return;
+    }
+
+    if (msg.type === 'JOIN_SPECTATOR') {
+      const cleanSpecName = (msg.name || '').trim().slice(0, 10) || '觀戰觀眾';
+      meta.role = 'SPECTATOR';
+      meta.playerId = null;
+      meta.spectatorName = cleanSpecName;
+      ws.serializeAttachment(meta);
+      this.broadcastAll();
       return;
     }
 
@@ -498,13 +510,14 @@ export class RoomDurableObject extends DurableObject {
       } else {
         this.sendToSocket(ws, {
           type: 'ERROR',
-          message: '遊戲已經開始，僅限原玩家斷線重連（或開啟 /tv 觀戰）。',
+          message: '本場賽局已開打，可點選「以觀戰身分加入」即時觀賽並為玩家加油。',
         });
         return;
       }
 
       meta.role = 'PLAYER';
       meta.playerId = existing.id;
+      meta.spectatorName = null;
       ws.serializeAttachment(meta);
       await this.saveAndBroadcast();
       return;
@@ -721,8 +734,13 @@ export class RoomDurableObject extends DurableObject {
       }
 
       case 'SEND_EMOTE': {
-        const senderName = actor?.name ?? '主持人';
-        const senderId = actor?.id ?? 'tv';
+        const senderName =
+          actor?.name ??
+          (meta.role === 'SPECTATOR'
+            ? `${meta.spectatorName || '觀戰觀眾'}（觀戰）`
+            : '主持人');
+        const senderId =
+          actor?.id ?? (meta.role === 'SPECTATOR' ? `spec-${meta.connId.slice(0, 6)}` : 'tv');
         const evt: EmoteEvent = {
           id: crypto.randomUUID().slice(0, 8),
           playerId: senderId,
@@ -833,12 +851,28 @@ export class RoomDurableObject extends DurableObject {
         await this.saveAndBroadcast();
         return;
       }
+
+      case 'HOST_REMATCH': {
+        if (!isHostOrTv || room.phase !== 'FINAL') return;
+        if (room.players.length < 2) return;
+        this.resetToLobby(room);
+        this.startNewSession(room);
+        await this.saveAndBroadcast();
+        return;
+      }
     }
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
     const room = await this.loadRoom();
     const meta = ws.deserializeAttachment() as SocketMeta | null;
+    if (meta?.role === 'SPECTATOR') {
+      meta.role = 'PLAYER';
+      meta.spectatorName = null;
+      ws.serializeAttachment(meta);
+      this.broadcastAll();
+      return;
+    }
     if (meta?.playerId) {
       const stillConnected = this.ctx.getWebSockets().some((other) => {
         if (other === ws) return false;
@@ -1271,6 +1305,7 @@ export class RoomDurableObject extends DurableObject {
     const now = Date.now();
     const scale = room.settings.timerScale ?? 1;
     let earliestAlarm: number | null = null;
+    let firstAnnouncement: string | null = null;
 
     room.podRuntimes = room.activeMatch.pods.map((pod) => {
       const podPlayers = room.players.filter((p) => pod.playerIds.includes(p.id));
@@ -1279,6 +1314,9 @@ export class RoomDurableObject extends DurableObject {
         day: room.day,
         now,
       });
+      if (!firstAnnouncement && initRes.announcement) {
+        firstAnnouncement = initRes.announcement;
+      }
       const scaledAlarm = scaleCartridgeTransition(
         initRes.state,
         initRes.nextAlarmAt,
@@ -1300,6 +1338,9 @@ export class RoomDurableObject extends DurableObject {
     });
 
     room.phase = 'MATCH_PLAY';
+    if (firstAnnouncement) {
+      room.announcement = firstAnnouncement;
+    }
     room.timer = earliestAlarm
       ? {
           startedAt: now,
@@ -2065,6 +2106,14 @@ export class RoomDurableObject extends DurableObject {
         }
       : null;
 
+    let spectatorCount = 0;
+    for (const sock of this.ctx.getWebSockets()) {
+      const m = sock.deserializeAttachment() as SocketMeta | null;
+      if (m?.role === 'SPECTATOR') {
+        spectatorCount += 1;
+      }
+    }
+
     return {
       roomCode: room.roomCode,
       seq: room.seq,
@@ -2075,6 +2124,8 @@ export class RoomDurableObject extends DurableObject {
       hostId: room.hostId,
       selfId,
       clientRole: meta.role,
+      spectatorCount,
+      spectatorName: meta.role === 'SPECTATOR' ? (meta.spectatorName ?? '觀戰觀眾') : null,
       players: room.players,
       teams: room.teams,
       draft: room.draft,

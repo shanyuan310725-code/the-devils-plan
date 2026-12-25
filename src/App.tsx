@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Home, Pause, Play, SlidersHorizontal, Users, X } from 'lucide-react';
+import { Eye, Home, Pause, Play, RefreshCw, SlidersHorizontal, Users, WifiOff, X } from 'lucide-react';
+import { AVATAR_EMOJIS } from '../shared/catalog.ts';
 import { type BgmMood, soundEngine } from './audio/soundEngine.ts';
 import {
   AvatarBubble,
@@ -51,13 +52,17 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
   const {
     roomState,
     connected,
+    reconnectAttempt,
+    rttMs,
     errorMsg,
     standbyReason,
     serverOffsetMs,
     liveEmotes,
     send,
     joinAsPlayer,
+    joinAsSpectator,
     takeoverSession,
+    reconnectNow,
   } = useRoomSocket(roomCode, mode);
 
   const [colorblind, , toggleColorblind] = useColorblind();
@@ -150,7 +155,9 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
     );
   }
 
-  if (mode === 'PLAYER' && !roomState.selfId) {
+  const isSpectator = mode === 'PLAYER' && roomState.clientRole === 'SPECTATOR';
+
+  if (mode === 'PLAYER' && !roomState.selfId && !isSpectator) {
     return (
       <>
         {errorMsg && (
@@ -183,7 +190,12 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
             </button>
           </div>
         )}
-        <PlayerJoinGate roomCode={roomCode} onJoin={joinAsPlayer} />
+        <PlayerJoinGate
+          roomCode={roomCode}
+          roomPhase={roomState.phase}
+          onJoin={joinAsPlayer}
+          onJoinSpectator={joinAsSpectator}
+        />
       </>
     );
   }
@@ -192,7 +204,7 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
   const me = roomState.selfId
     ? roomState.players.find((p) => p.id === roomState.selfId)
     : null;
-  const isHostControl = isTv || Boolean(me?.isHost) || roomState.selfId === roomState.hostId;
+  const isHostControl = isTv || Boolean(me?.isHost) || (Boolean(roomState.selfId) && roomState.selfId === roomState.hostId);
   const { readyIds, activeTurnId } = extractMatchReadyAndTurn(roomState);
 
   const renderPrimaryStage = () => (
@@ -348,10 +360,31 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
       </div>
     ) : null;
 
-  // ==================== LAYOUT A: Big-Screen TV Theatre Stage (/tv/:code) ====================
+  const renderReconnectBanner = () =>
+    !connected ? (
+      <div className="dp-reconnect-bar" role="status" aria-live="polite">
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+          <WifiOff size={14} color="#fca5a5" />
+          <span>
+            連線中斷，正在自動重連{reconnectAttempt > 0 ? `（第 ${reconnectAttempt} 次）` : ''}…
+          </span>
+        </span>
+        <button
+          type="button"
+          className="dp-reconnect-btn"
+          onClick={reconnectNow}
+        >
+          <RefreshCw size={12} />
+          <span>立即重連</span>
+        </button>
+      </div>
+    ) : null;
+
+  // ==================== LAYOUT A: Big-Screen TV Theatre (/tv/:code) ====================
   if (isTv) {
     return (
       <div className="dp-tv-broadcast-shell">
+        {renderReconnectBanner()}
         <FloatingEmoteLayer emotes={liveEmotes} hidden={hideEmotes} />
         {renderStandingsDrawer()}
         {renderPauseOverlay()}
@@ -386,6 +419,24 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
             <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
               第 {roomState.day} 天
             </span>
+            {roomState.spectatorCount > 0 && (
+              <>
+                <span style={{ color: 'var(--border-stone)' }}>·</span>
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    fontSize: '0.8rem',
+                    color: '#c4b5fd',
+                    fontWeight: 600,
+                  }}
+                >
+                  <Eye size={13} />
+                  <span>觀戰 {roomState.spectatorCount}</span>
+                </span>
+              </>
+            )}
             {roomState.phase !== 'LOBBY' && (
               <>
                 <span style={{ color: 'var(--border-stone)' }}>·</span>
@@ -463,7 +514,8 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
 
   // ==================== LAYOUT B: Focused Tabletop Arena (/r/:code) ====================
   const allowWideStage =
-    roomState.settings.displayMode === 'ALL_MOBILE' && roomState.phase !== 'LOBBY';
+    (roomState.settings.displayMode === 'ALL_MOBILE' || isSpectator) &&
+    roomState.phase !== 'LOBBY';
   const compactMobileArena = roomState.phase === 'MATCH_PLAY';
 
   return (
@@ -471,6 +523,7 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
       className={`dp-mobile-room-shell ${allowWideStage ? 'wide-capable' : ''}`}
       data-compact-arena={compactMobileArena ? 'true' : undefined}
     >
+      {renderReconnectBanner()}
       <FloatingEmoteLayer emotes={liveEmotes} hidden={hideEmotes} />
       {renderStandingsDrawer()}
       {renderPauseOverlay()}
@@ -512,7 +565,26 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
               <Home size={16} />
             </button>
 
-            {me && <AvatarBubble avatar={me.avatar} name={me.name} size={28} highlightGold />}
+            {me ? (
+              <AvatarBubble avatar={me.avatar} name={me.name} size={28} highlightGold />
+            ) : isSpectator ? (
+              <span
+                style={{
+                  width: 28,
+                  height: 28,
+                  borderRadius: 999,
+                  background: 'rgba(139, 92, 246, 0.22)',
+                  border: '1px solid rgba(167, 139, 250, 0.5)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  color: '#c4b5fd',
+                  flexShrink: 0,
+                }}
+              >
+                <Eye size={14} />
+              </span>
+            ) : null}
 
             <div style={{ minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -525,18 +597,75 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  {me?.name}
+                  {me?.name ?? roomState.spectatorName ?? '觀戰觀眾'}
                 </span>
                 {me && <PieceGem count={me.pieces} />}
+                {isSpectator && (
+                  <span
+                    style={{
+                      fontSize: '0.66rem',
+                      fontWeight: 700,
+                      padding: '1px 6px',
+                      borderRadius: 999,
+                      background: 'rgba(139, 92, 246, 0.24)',
+                      color: '#ddd6fe',
+                      border: '1px solid rgba(167, 139, 250, 0.45)',
+                    }}
+                  >
+                    觀戰席
+                  </span>
+                )}
               </div>
               <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', display: 'flex', gap: 6 }}>
                 <span className="room-code">{roomState.roomCode}</span>
-                {!connected && <span style={{ color: 'var(--accent-crimson)' }}>· 重連中</span>}
+                {!connected ? (
+                  <span style={{ color: 'var(--accent-crimson)' }}>· 重連中</span>
+                ) : rttMs !== null ? (
+                  <span className="font-mono tabular" style={{ opacity: 0.7 }}>
+                    · {rttMs}ms
+                  </span>
+                ) : null}
               </div>
             </div>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            {isSpectator && roomState.phase === 'LOBBY' && (
+              <button
+                id="btn-spectator-join-play"
+                type="button"
+                className="btn-dp-gold"
+                style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.74rem', borderRadius: 999 }}
+                onClick={() =>
+                  joinAsPlayer(
+                    roomState.spectatorName || `玩家${Math.floor(1000 + Math.random() * 9000)}`,
+                    AVATAR_EMOJIS[roomState.players.length % AVATAR_EMOJIS.length]
+                  )
+                }
+              >
+                加入參賽
+              </button>
+            )}
+            {roomState.spectatorCount > 0 && (
+              <span
+                title="目前觀戰人數"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '4px 8px',
+                  borderRadius: 999,
+                  background: 'rgba(139, 92, 246, 0.16)',
+                  border: '1px solid rgba(167, 139, 250, 0.32)',
+                  color: '#ddd6fe',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                }}
+              >
+                <Eye size={12} />
+                <span className="tabular">{roomState.spectatorCount}</span>
+              </span>
+            )}
             {roomState.phase !== 'LOBBY' && (
               <button
                 type="button"

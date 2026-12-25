@@ -196,7 +196,9 @@ export interface ProjectedRoomView {
   settings: RoomSettings;
   hostId: string | null;
   selfId: string | null;
-  clientRole: 'PLAYER' | 'TV';
+  clientRole: 'PLAYER' | 'TV' | 'SPECTATOR';
+  spectatorCount: number;
+  spectatorName?: string | null;
   players: PlayerProfile[];
   teams: TeamInfo[];
   draft: DraftState | null;
@@ -236,6 +238,7 @@ export interface ProjectedRoomView {
 
 export type ClientToServerMessage =
   | { type: 'JOIN_PLAYER'; playerId?: string; name: string; avatar: string }
+  | { type: 'JOIN_SPECTATOR'; name: string }
   | { type: 'JOIN_TV' }
   | { type: 'UPDATE_SETTINGS'; settings: Partial<RoomSettings> }
   | { type: 'ADD_BOT' }
@@ -254,6 +257,7 @@ export type ClientToServerMessage =
   | { type: 'HOST_NEXT_STEP' }
   | { type: 'HOST_FORCE_TIMEOUT' }
   | { type: 'HOST_RESET_LOBBY' }
+  | { type: 'HOST_REMATCH' }
   | { type: 'SEND_EMOTE'; emote: EmoteId }
   | { type: 'PING'; clientTs: number };
 

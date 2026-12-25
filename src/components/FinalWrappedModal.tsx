@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Crown, Download, RotateCcw, Sparkles } from 'lucide-react';
+import { Check, Crown, Download, RotateCcw, Share2, Sparkles, Swords } from 'lucide-react';
 import type { ClientToServerMessage, ProjectedRoomView } from '../../shared/types.ts';
 import { soundEngine } from '../audio/soundEngine.ts';
 import { AvatarBubble, DpModal, PieceGem } from './DpUiKit.tsx';
@@ -17,11 +17,61 @@ export const FinalRankingAndWrapped: React.FC<FinalViewProps> = ({
   send,
 }) => {
   const [wrappedUrl, setWrappedUrl] = useState<string | null>(null);
+  const [shareCopied, setShareCopied] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const myRow =
     room.finalRankings.find((r) => r.playerId === room.selfId) ?? room.finalRankings[0];
   const myProfile = room.players.find((p) => p.id === myRow?.playerId);
+
+  const shareTextRecap = async () => {
+    soundEngine.play('click');
+    const lines = [
+      `【魔鬼的計謀 THE DEVIL'S PLAN】房號 ${room.roomCode} 終局戰報`,
+      `賽制：${room.settings.format === 'QUICK_PLAY' ? '單局對戰' : '多日生存賽'}（${room.players.length} 人）`,
+      '',
+      ...room.finalRankings.slice(0, 6).map((r) => {
+        const pl = room.players.find((p) => p.id === r.playerId);
+        return `#${r.rank} ${pl?.name ?? '玩家'} — ◆ ${r.pieces} 皮斯（${r.titleLabel}）`;
+      }),
+    ];
+    const summaryText = lines.join('\n');
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+        await navigator.share({
+          title: `魔鬼的計謀 — 房間 ${room.roomCode} 戰報`,
+          text: summaryText,
+        });
+        return;
+      }
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') return;
+    }
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(summaryText);
+        setShareCopied(true);
+        window.setTimeout(() => setShareCopied(false), 2200);
+        return;
+      }
+    } catch {
+      // Fallback below
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = summaryText;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 2200);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
 
   const generateWrappedImage = () => {
     if (!myRow || !myProfile) return;
@@ -238,22 +288,50 @@ export const FinalRankingAndWrapped: React.FC<FinalViewProps> = ({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: isHostControl ? 'repeat(auto-fit, minmax(180px, 1fr))' : '1fr',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(168px, 1fr))',
           gap: 10,
         }}
       >
+        {isHostControl && (
+          <button
+            id="btn-host-rematch"
+            type="button"
+            className="btn-dp-gold"
+            onClick={() => {
+              soundEngine.play('lock');
+              send({ type: 'HOST_REMATCH' });
+            }}
+          >
+            <Swords size={16} />
+            <span>原班人馬再戰一局</span>
+          </button>
+        )}
         <button type="button" className="btn-dp-primary" onClick={generateWrappedImage}>
           <Sparkles size={16} />
           <span>產生 9:16 個人戰報圖</span>
+        </button>
+        <button
+          id="btn-share-recap"
+          type="button"
+          className="btn-dp-secondary"
+          onClick={() => {
+            void shareTextRecap();
+          }}
+        >
+          {shareCopied ? <Check size={15} color="#4ade80" /> : <Share2 size={15} />}
+          <span>{shareCopied ? '已複製戰報摘要' : '分享／複製戰報'}</span>
         </button>
         {isHostControl && (
           <button
             type="button"
             className="btn-dp-secondary"
-            onClick={() => send({ type: 'HOST_RESET_LOBBY' })}
+            onClick={() => {
+              soundEngine.play('click');
+              send({ type: 'HOST_RESET_LOBBY' });
+            }}
           >
             <RotateCcw size={15} />
-            <span>返回大廳再開一局</span>
+            <span>返回大廳調整設定</span>
           </button>
         )}
       </div>

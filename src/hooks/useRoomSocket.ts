@@ -13,6 +13,8 @@ export interface StoredPlayerSession {
   avatar: string;
 }
 
+const BACKOFF_STEPS_MS = [900, 1600, 2800, 4500];
+
 export function loadStoredSession(roomCode: string): StoredPlayerSession | null {
   try {
     const raw = localStorage.getItem(`tdp-session:${roomCode.toUpperCase()}`);
@@ -31,9 +33,32 @@ export function saveStoredSession(roomCode: string, session: StoredPlayerSession
   }
 }
 
+function loadSpectatorName(roomCode: string): string | null {
+  try {
+    return sessionStorage.getItem(`tdp-spectator:${roomCode.toUpperCase()}`);
+  } catch {
+    return null;
+  }
+}
+
+function saveSpectatorName(roomCode: string, name: string | null): void {
+  try {
+    const key = `tdp-spectator:${roomCode.toUpperCase()}`;
+    if (name) {
+      sessionStorage.setItem(key, name);
+    } else {
+      sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function useRoomSocket(roomCode: string, mode: 'PLAYER' | 'TV') {
   const [roomState, setRoomState] = useState<ProjectedRoomView | null>(null);
   const [connected, setConnected] = useState(false);
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  const [rttMs, setRttMs] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [standbyReason, setStandbyReason] = useState<string | null>(null);
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
@@ -43,7 +68,10 @@ export function useRoomSocket(roomCode: string, mode: 'PLAYER' | 'TV') {
   const lastAnnouncementRef = useRef<string | null>(null);
   const lastPhaseRef = useRef<ProjectedRoomView['phase'] | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
+  const pingTimerRef = useRef<number | null>(null);
   const standbyRef = useRef(false);
+  const attemptRef = useRef(0);
+  const connectRef = useRef<() => void>(() => {});
 
   const send = useCallback((msg: ClientToServerMessage) => {
     const ws = wsRef.current;
@@ -52,10 +80,32 @@ export function useRoomSocket(roomCode: string, mode: 'PLAYER' | 'TV') {
     }
   }, []);
 
+  const clearTimers = () => {
+    if (reconnectTimerRef.current !== null) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    if (pingTimerRef.current !== null) {
+      window.clearInterval(pingTimerRef.current);
+      pingTimerRef.current = null;
+    }
+  };
+
   const connect = useCallback(() => {
     if (!roomCode) return;
+    clearTimers();
     standbyRef.current = false;
     setStandbyReason(null);
+
+    const existing = wsRef.current;
+    if (existing && (existing.readyState === WebSocket.OPEN || existing.readyState === WebSocket.CONNECTING)) {
+      try {
+        existing.onclose = null;
+        existing.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
 
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${proto}//${window.location.host}/api/room/${roomCode.toUpperCase()}/ws`;
@@ -63,6 +113,8 @@ export function useRoomSocket(roomCode: string, mode: 'PLAYER' | 'TV') {
     wsRef.current = ws;
 
     ws.onopen = () => {
+      attemptRef.current = 0;
+      setReconnectAttempt(0);
       setConnected(true);
       setErrorMsg(null);
       ws.send(JSON.stringify({ type: 'PING', clientTs: Date.now() }));
@@ -71,6 +123,7 @@ export function useRoomSocket(roomCode: string, mode: 'PLAYER' | 'TV') {
         ws.send(JSON.stringify({ type: 'JOIN_TV' }));
       } else {
         const stored = loadStoredSession(roomCode);
+        const specName = loadSpectatorName(roomCode);
         if (stored) {
           ws.send(
             JSON.stringify({
@@ -80,8 +133,17 @@ export function useRoomSocket(roomCode: string, mode: 'PLAYER' | 'TV') {
               avatar: stored.avatar,
             })
           );
+        } else if (specName) {
+          ws.send(JSON.stringify({ type: 'JOIN_SPECTATOR', name: specName }));
         }
       }
+
+      // Periodic lightweight heartbeat & clock-offset refresh (every 25s)
+      pingTimerRef.current = window.setInterval(() => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'PING', clientTs: Date.now() }));
+        }
+      }, 25_000);
     };
 
     ws.onmessage = (ev) => {
@@ -93,7 +155,8 @@ export function useRoomSocket(roomCode: string, mode: 'PLAYER' | 'TV') {
       }
 
       if (msg.type === 'PONG') {
-        const rtt = Date.now() - msg.clientTs;
+        const rtt = Math.max(0, Date.now() - msg.clientTs);
+        setRttMs(rtt);
         const estimatedServerNow = msg.serverTs + rtt / 2;
         setServerOffsetMs(estimatedServerNow - Date.now());
         return;
@@ -107,6 +170,7 @@ export function useRoomSocket(roomCode: string, mode: 'PLAYER' | 'TV') {
 
       if (msg.type === 'STANDBY_LOCKED') {
         standbyRef.current = true;
+        clearTimers();
         setStandbyReason(msg.reason);
         ws.close();
         return;
@@ -120,6 +184,7 @@ export function useRoomSocket(roomCode: string, mode: 'PLAYER' | 'TV') {
       if (msg.type === 'STATE_SYNC') {
         setRoomState(msg.state);
         if (msg.state.selfId) {
+          saveSpectatorName(roomCode, null);
           const me = msg.state.players.find((p) => p.id === msg.state.selfId);
           if (me) {
             saveStoredSession(roomCode, {
@@ -155,21 +220,51 @@ export function useRoomSocket(roomCode: string, mode: 'PLAYER' | 'TV') {
     };
 
     ws.onclose = () => {
+      if (pingTimerRef.current !== null) {
+        window.clearInterval(pingTimerRef.current);
+        pingTimerRef.current = null;
+      }
       setConnected(false);
       if (!standbyRef.current) {
+        const nextAttempt = attemptRef.current + 1;
+        attemptRef.current = nextAttempt;
+        setReconnectAttempt(nextAttempt);
+        const delayMs =
+          BACKOFF_STEPS_MS[Math.min(nextAttempt - 1, BACKOFF_STEPS_MS.length - 1)];
         reconnectTimerRef.current = window.setTimeout(() => {
-          connect();
-        }, 1800);
+          connectRef.current();
+        }, delayMs);
       }
     };
   }, [roomCode, mode]);
 
   useEffect(() => {
+    connectRef.current = connect;
+  }, [connect]);
+
+  useEffect(() => {
     connect();
-    return () => {
-      if (reconnectTimerRef.current) {
-        clearTimeout(reconnectTimerRef.current);
+
+    // Instant mobile wake-up & network recovery listener
+    const handleWakeOrOnline = () => {
+      if (standbyRef.current) return;
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      const ws = wsRef.current;
+      if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+        attemptRef.current = 0;
+        connectRef.current();
+      } else if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'PING', clientTs: Date.now() }));
       }
+    };
+
+    window.addEventListener('online', handleWakeOrOnline);
+    document.addEventListener('visibilitychange', handleWakeOrOnline);
+
+    return () => {
+      window.removeEventListener('online', handleWakeOrOnline);
+      document.removeEventListener('visibilitychange', handleWakeOrOnline);
+      clearTimers();
       standbyRef.current = true;
       wsRef.current?.close();
     };
@@ -179,6 +274,7 @@ export function useRoomSocket(roomCode: string, mode: 'PLAYER' | 'TV') {
     (name: string, avatar: string) => {
       const stored = loadStoredSession(roomCode);
       const pid = stored?.playerId ?? crypto.randomUUID();
+      saveSpectatorName(roomCode, null);
       saveStoredSession(roomCode, { playerId: pid, name, avatar });
       soundEngine.play('join');
       void soundEngine.requestWakeLock();
@@ -192,15 +288,40 @@ export function useRoomSocket(roomCode: string, mode: 'PLAYER' | 'TV') {
     [roomCode, send]
   );
 
+  const joinAsSpectator = useCallback(
+    (name: string) => {
+      const clean = name.trim().slice(0, 10) || '觀戰觀眾';
+      saveSpectatorName(roomCode, clean);
+      soundEngine.play('join');
+      void soundEngine.requestWakeLock();
+      setErrorMsg(null);
+      send({
+        type: 'JOIN_SPECTATOR',
+        name: clean,
+      });
+    },
+    [roomCode, send]
+  );
+
+  const reconnectNow = useCallback(() => {
+    attemptRef.current = 0;
+    setReconnectAttempt(0);
+    connectRef.current();
+  }, []);
+
   return {
     roomState,
     connected,
+    reconnectAttempt,
+    rttMs,
     errorMsg,
     standbyReason,
     serverOffsetMs,
     liveEmotes,
     send,
     joinAsPlayer,
-    takeoverSession: connect,
+    joinAsSpectator,
+    takeoverSession: reconnectNow,
+    reconnectNow,
   };
 }

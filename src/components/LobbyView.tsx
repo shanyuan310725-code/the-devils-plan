@@ -29,15 +29,23 @@ import { RulesManualModal } from './RulesManualModal.tsx';
 
 interface JoinGateProps {
   roomCode: string;
+  roomPhase: ProjectedRoomView['phase'];
   onJoin: (name: string, avatar: string) => void;
+  onJoinSpectator: (name: string) => void;
 }
 
-export const PlayerJoinGate: React.FC<JoinGateProps> = ({ roomCode, onJoin }) => {
+export const PlayerJoinGate: React.FC<JoinGateProps> = ({
+  roomCode,
+  roomPhase,
+  onJoin,
+  onJoinSpectator,
+}) => {
   const [name, setName] = useState(() => `玩家${Math.floor(1000 + Math.random() * 9000)}`);
   const [avatarIdx, setAvatarIdx] = useState(() =>
     Math.floor(Math.random() * AVATAR_EMOJIS.length)
   );
   const [customPhoto, setCustomPhoto] = useState<string | null>(null);
+  const isOngoing = roomPhase !== 'LOBBY';
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -75,7 +83,11 @@ export const PlayerJoinGate: React.FC<JoinGateProps> = ({ roomCode, onJoin }) =>
         animate={{ opacity: 1, y: 0 }}
         onSubmit={(e) => {
           e.preventDefault();
-          onJoin(name.trim() || '神秘參賽者', currentAvatar);
+          if (isOngoing) {
+            onJoinSpectator(name.trim() || '觀戰觀眾');
+          } else {
+            onJoin(name.trim() || '神秘參賽者', currentAvatar);
+          }
         }}
         className="dp-stone-card"
         style={{
@@ -104,39 +116,55 @@ export const PlayerJoinGate: React.FC<JoinGateProps> = ({ roomCode, onJoin }) =>
           className="font-display"
           style={{ margin: 0, fontSize: '1.6rem', fontWeight: 700, color: 'var(--text-primary)' }}
         >
-          進入魔鬼房間
+          {isOngoing ? '賽局進行中 · 觀戰席' : '進入魔鬼房間'}
         </h1>
+
+        {isOngoing && (
+          <p
+            style={{
+              margin: '-6px 0 0',
+              fontSize: '0.82rem',
+              color: 'var(--text-secondary)',
+              textAlign: 'center',
+              lineHeight: 1.5,
+            }}
+          >
+            本場賽局已開打，你可以立即以觀戰席身分同步觀賽、發送加油表情，待回到大廳後一鍵加入下一局。
+          </p>
+        )}
 
         <AvatarBubble avatar={currentAvatar} name={name} size={90} highlightGold />
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-          <button
-            type="button"
-            className="btn-dp-secondary"
-            style={{ minHeight: 36, padding: '6px 14px', fontSize: '0.8rem' }}
-            onClick={() => {
-              soundEngine.play('click');
-              setCustomPhoto(null);
-              setAvatarIdx((i) => (i + 1) % AVATAR_EMOJIS.length);
-            }}
-          >
-            <Dices size={15} />
-            <span>換徽章</span>
-          </button>
-          <label
-            className="btn-dp-secondary"
-            style={{ minHeight: 36, padding: '6px 14px', fontSize: '0.8rem', cursor: 'pointer' }}
-          >
-            <Camera size={15} />
-            <span>自拍頭貼</span>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={handlePhotoUpload}
-              style={{ display: 'none' }}
-            />
-          </label>
-        </div>
+        {!isOngoing && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+            <button
+              type="button"
+              className="btn-dp-secondary"
+              style={{ minHeight: 36, padding: '6px 14px', fontSize: '0.8rem' }}
+              onClick={() => {
+                soundEngine.play('click');
+                setCustomPhoto(null);
+                setAvatarIdx((i) => (i + 1) % AVATAR_EMOJIS.length);
+              }}
+            >
+              <Dices size={15} />
+              <span>換徽章</span>
+            </button>
+            <label
+              className="btn-dp-secondary"
+              style={{ minHeight: 36, padding: '6px 14px', fontSize: '0.8rem', cursor: 'pointer' }}
+            >
+              <Camera size={15} />
+              <span>自拍頭貼</span>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handlePhotoUpload}
+                style={{ display: 'none' }}
+              />
+            </label>
+          </div>
+        )}
 
         <div style={{ width: '100%' }}>
           <label
@@ -148,7 +176,7 @@ export const PlayerJoinGate: React.FC<JoinGateProps> = ({ roomCode, onJoin }) =>
               marginBottom: 6,
             }}
           >
-            參賽暱稱（最多 10 字）
+            {isOngoing ? '觀戰暱稱（最多 10 字）' : '參賽暱稱（最多 10 字）'}
           </label>
           <input
             id="input-nickname"
@@ -171,9 +199,28 @@ export const PlayerJoinGate: React.FC<JoinGateProps> = ({ roomCode, onJoin }) =>
           />
         </div>
 
-        <button id="btn-join-game" type="submit" className="btn-dp-primary" style={{ width: '100%' }}>
-          加入賽局
-        </button>
+        {isOngoing ? (
+          <button id="btn-join-spectator" type="submit" className="btn-dp-gold" style={{ width: '100%' }}>
+            <Eye size={16} />
+            <span>以觀戰身分加入</span>
+          </button>
+        ) : (
+          <>
+            <button id="btn-join-game" type="submit" className="btn-dp-primary" style={{ width: '100%' }}>
+              加入賽局
+            </button>
+            <button
+              id="btn-join-spectator"
+              type="button"
+              className="btn-dp-secondary"
+              style={{ width: '100%', minHeight: 40, fontSize: '0.84rem' }}
+              onClick={() => onJoinSpectator(name.trim() || '觀戰觀眾')}
+            >
+              <Eye size={15} />
+              <span>僅以觀戰席加入</span>
+            </button>
+          </>
+        )}
       </motion.form>
     </div>
   );

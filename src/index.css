@@ -13681,4 +13681,49 @@ button:disabled {
   color: #ffffff;
 }
 
+/* ==========================================================================
+   STAGE 3 — RESILIENT RECONNECT RECOVERY BAR
+   ========================================================================== */
+
+.dp-reconnect-bar {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(30, 14, 22, 0.94);
+  border: 1px solid rgba(244, 63, 94, 0.55);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  color: #fecdd3;
+  font-size: 0.78rem;
+  font-weight: 600;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  max-width: calc(100vw - 24px);
+}
+
+.dp-reconnect-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(254, 205, 211, 0.45);
+  background: rgba(244, 63, 94, 0.25);
+  color: #fff1f2;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dp-reconnect-btn:hover {
+  background: rgba(244, 63, 94, 0.4);
+}
+
 
