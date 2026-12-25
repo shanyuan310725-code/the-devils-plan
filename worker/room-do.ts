@@ -67,7 +67,14 @@ interface InternalRoomState {
   playedGamesHistory: PlayableGameId[];
   pendingMainDispatch?: ReturnType<typeof dispatchGameByPlayerCount> | null;
   recentEmotes: EmoteEvent[];
+  phaseReadyIds: string[];
   announcement: string | null;
+}
+
+/** Estimate generous duration so zh-TW TTS narration finishes cleanly with breathing room */
+function computeNarrationDurationMs(text: string, minMs = 8500, maxMs = 14000): number {
+  const cleanLen = text.replace(/\s+/g, '').length;
+  return Math.min(maxMs, Math.max(minMs, 2600 + cleanLen * 260));
 }
 
 const TEAM_PALETTE = [
@@ -123,6 +130,7 @@ function createDefaultState(roomCode = ''): InternalRoomState {
     playedGamesHistory: [],
     pendingMainDispatch: null,
     recentEmotes: [],
+    phaseReadyIds: [],
     announcement: null,
   };
 }
@@ -130,10 +138,21 @@ function createDefaultState(roomCode = ''): InternalRoomState {
 export class RoomDurableObject extends DurableObject {
   private room: InternalRoomState | null = null;
 
+  private getEligibleReadyIds(room: InternalRoomState): string[] {
+    if (room.phase === 'MATCH_TUTORIAL' && room.activeMatch) {
+      return room.activeMatch.participantIds;
+    }
+    if (room.phase === 'MATCH_RESULT' && room.lastMatchResult) {
+      return room.lastMatchResult.rankings.map((r) => r.playerId);
+    }
+    return [];
+  }
+
   private async loadRoom(): Promise<InternalRoomState> {
     if (this.room) return this.room;
     const saved = await this.ctx.storage.get<InternalRoomState>('room_state');
     this.room = saved ?? createDefaultState();
+    this.room.phaseReadyIds ??= [];
     return this.room;
   }
 
@@ -167,6 +186,8 @@ export class RoomDurableObject extends DurableObject {
     if (candidates.length > 0) {
       const earliest = Math.max(Date.now() + 250, Math.min(...candidates));
       await this.ctx.storage.setAlarm(earliest);
+    } else {
+      await this.ctx.storage.deleteAlarm();
     }
   }
 
@@ -544,6 +565,50 @@ export class RoomDurableObject extends DurableObject {
         return;
       }
 
+      case 'TOGGLE_PHASE_READY': {
+        if (!actor || actor.isBot) return;
+        if (room.phase !== 'MATCH_TUTORIAL' && room.phase !== 'MATCH_RESULT') return;
+        const eligibleIds = this.getEligibleReadyIds(room);
+        if (!eligibleIds.includes(actor.id)) return;
+
+        room.phaseReadyIds = room.phaseReadyIds ?? [];
+        const alreadyReady = room.phaseReadyIds.includes(actor.id);
+        if (alreadyReady) {
+          room.phaseReadyIds = room.phaseReadyIds.filter((id) => id !== actor.id);
+        } else {
+          room.phaseReadyIds = [...room.phaseReadyIds, actor.id];
+        }
+
+        const humanEligible = eligibleIds.filter((id) => {
+          const pl = room.players.find((p) => p.id === id);
+          return Boolean(pl && !pl.isBot);
+        });
+        const allHumansReady =
+          humanEligible.length > 0 &&
+          humanEligible.every((id) => room.phaseReadyIds.includes(id));
+
+        if (room.phase === 'MATCH_TUTORIAL') {
+          if (allHumansReady) {
+            const now = Date.now();
+            room.timer = {
+              startedAt: now,
+              endsAt: now + 2200,
+              label: '全員就緒 · 即將開賽',
+            };
+          } else {
+            // Cancel launch countdown if someone un-readies
+            room.timer = null;
+          }
+        } else if (room.phase === 'MATCH_RESULT') {
+          if (allHumansReady) {
+            this.advancePhaseOnHostOrTimeout(room, false);
+          }
+        }
+
+        await this.saveAndBroadcast();
+        return;
+      }
+
       case 'SEND_EMOTE': {
         const senderName = actor?.name ?? '主持人';
         const senderId = actor?.id ?? 'tv';
@@ -731,10 +796,12 @@ export class RoomDurableObject extends DurableObject {
     }
 
     room.phase = 'INTRO';
+    room.phaseReadyIds = [];
     room.announcement = '各位玩家，歡迎來到魔鬼的計謀。請守護手中的皮斯，在主賽與監獄賽中生存至最終決賽。';
+    const introDurationMs = computeNarrationDurationMs(room.announcement, 8500, 14000);
     room.timer = {
       startedAt: Date.now(),
-      endsAt: Date.now() + 5500,
+      endsAt: Date.now() + introDurationMs,
       label: '賽程開始',
     };
   }
@@ -745,6 +812,7 @@ export class RoomDurableObject extends DurableObject {
       return;
     }
     room.phase = 'CONTRACT';
+    room.phaseReadyIds = [];
     room.announcement = '請秘密選擇你的初始契約：暗影庇護，或指定一名對手簽署惡魔詛咒。';
     room.timer = {
       startedAt: Date.now(),
@@ -775,6 +843,7 @@ export class RoomDurableObject extends DurableObject {
   private enterDayBriefing(room: InternalRoomState, day: number): void {
     room.day = day;
     room.teams = [];
+    room.phaseReadyIds = [];
     for (const p of room.players) {
       p.teamId = null;
     }
@@ -792,9 +861,10 @@ export class RoomDurableObject extends DurableObject {
       mode === 'NO_ELIMINATION'
         ? `第 ${day} / ${targetDays} 天，主賽即將開始。目前共 ${survivors.length} 名玩家，系統將依人數派發今日賽局。`
         : `第 ${day} 天，主賽即將開始。目前剩餘 ${survivors.length} 名玩家，系統將依人數派發今日賽局。`;
+    const briefingDurationMs = computeNarrationDurationMs(room.announcement, 8500, 14000);
     room.timer = {
       startedAt: Date.now(),
-      endsAt: Date.now() + 4500,
+      endsAt: Date.now() + briefingDurationMs,
       label: `第 ${day} 天主賽`,
     };
   }
@@ -943,15 +1013,26 @@ export class RoomDurableObject extends DurableObject {
     room.podRuntimes = [];
     room.phase = 'MATCH_TUTORIAL';
     room.announcement = `${kindTitle}的遊戲為「${meta.titleZh}」。${dispatched.dispatchReason}。`;
-    room.timer = {
-      startedAt: Date.now(),
-      endsAt: Date.now() + 22000,
-      label: `規則說明：${meta.titleZh}`,
-    };
+    const eligibleIds = this.getEligibleReadyIds(room);
+    room.phaseReadyIds = eligibleIds.filter((id) =>
+      Boolean(room.players.find((p) => p.id === id)?.isBot)
+    );
+    const hasHumanParticipants = eligibleIds.some((id) => {
+      const pl = room.players.find((p) => p.id === id);
+      return Boolean(pl && !pl.isBot);
+    });
+    room.timer = hasHumanParticipants
+      ? null
+      : {
+          startedAt: Date.now(),
+          endsAt: Date.now() + 5000,
+          label: `即將開賽：${meta.titleZh}`,
+        };
   }
 
   private beginMatchPlay(room: InternalRoomState): void {
     if (!room.activeMatch) return;
+    room.phaseReadyIds = [];
     const cartridge = getServerGameCartridge(room.activeMatch.gameId);
     const now = Date.now();
     let earliestAlarm: number | null = null;
@@ -1289,9 +1370,14 @@ export class RoomDurableObject extends DurableObject {
       exilePredictionsHit: hits,
     };
     room.phase = 'MATCH_RESULT';
+    const resultEligibleIds = this.getEligibleReadyIds(room);
+    room.phaseReadyIds = resultEligibleIds.filter((id) =>
+      Boolean(room.players.find((p) => p.id === id)?.isBot)
+    );
+    const resultDurationMs = computeNarrationDurationMs(room.announcement ?? '', 18000, 22000);
     room.timer = {
       startedAt: Date.now(),
-      endsAt: Date.now() + 9000,
+      endsAt: Date.now() + resultDurationMs,
       label: '賽果發表',
     };
   }
@@ -1304,6 +1390,7 @@ export class RoomDurableObject extends DurableObject {
     }
     const mode = room.settings.eliminationMode ?? 'CLASSIC';
     room.phase = 'PRISON_INTRO';
+    room.phaseReadyIds = [];
     const penaltyDesc =
       mode === 'NO_ELIMINATION'
         ? '第 1 名獲得 1 個皮斯，落敗者本場 +0 皮斯且不淘汰。'
@@ -1311,9 +1398,10 @@ export class RoomDurableObject extends DurableObject {
         ? '落敗者將扣除 1 個皮斯，皮斯歸零者將遭到淘汰。'
         : '敗者將遭到淘汰。';
     room.announcement = `監獄賽即將開始。${prisoners.map((p) => p.name).join('、')} 請準備入座，${penaltyDesc}`;
+    const prisonDurationMs = computeNarrationDurationMs(room.announcement, 8500, 14000);
     room.timer = {
       startedAt: Date.now(),
-      endsAt: Date.now() + 4500,
+      endsAt: Date.now() + prisonDurationMs,
       label: '監獄賽準備',
     };
   }
@@ -1683,6 +1771,7 @@ export class RoomDurableObject extends DurableObject {
     room.teams = [];
     room.draft = null;
     room.contracts = {};
+    room.phaseReadyIds = [];
     room.announcement = '已返回派對大廳，可調整設定或直接開啟下一場賽局。';
     for (const p of room.players) {
       p.pieces = room.settings.startingPieces;
@@ -1759,6 +1848,7 @@ export class RoomDurableObject extends DurableObject {
       finalRankings: room.finalRankings,
       playedGamesHistory: room.playedGamesHistory,
       recentEmotes: room.recentEmotes,
+      phaseReadyIds: room.phaseReadyIds ?? [],
       announcement: room.announcement,
     };
   }

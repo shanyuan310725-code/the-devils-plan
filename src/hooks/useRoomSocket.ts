@@ -41,6 +41,7 @@ export function useRoomSocket(roomCode: string, mode: 'PLAYER' | 'TV') {
 
   const wsRef = useRef<WebSocket | null>(null);
   const lastAnnouncementRef = useRef<string | null>(null);
+  const lastPhaseRef = useRef<ProjectedRoomView['phase'] | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
   const standbyRef = useRef(false);
 
@@ -128,8 +129,16 @@ export function useRoomSocket(roomCode: string, mode: 'PLAYER' | 'TV') {
             });
           }
         }
-        // Speak new announcements on TV or in All-Mobile mode
+        const prevPhase = lastPhaseRef.current;
+        if (prevPhase !== msg.state.phase) {
+          lastPhaseRef.current = msg.state.phase;
+          if (msg.state.phase === 'MATCH_PLAY' || msg.state.phase === 'LOBBY') {
+            soundEngine.stopSpeaking();
+          }
+        }
+        // Speak new announcements on TV or in All-Mobile mode (never re-speak after entering active gameplay)
         if (
+          msg.state.phase !== 'MATCH_PLAY' &&
           msg.state.announcement &&
           msg.state.announcement !== lastAnnouncementRef.current
         ) {

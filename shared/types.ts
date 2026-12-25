@@ -225,6 +225,7 @@ export interface ProjectedRoomView {
   }>;
   playedGamesHistory: PlayableGameId[];
   recentEmotes: EmoteEvent[];
+  phaseReadyIds: string[];
   announcement: string | null;
 }
 
@@ -238,6 +239,7 @@ export type ClientToServerMessage =
   | { type: 'SIGN_CONTRACT'; contract: SecretContract }
   | { type: 'DRAFT_PICK'; targetId: string }
   | { type: 'EXILE_PREDICT'; targetId: string }
+  | { type: 'TOGGLE_PHASE_READY' }
   | { type: 'GAME_ACTION'; action: unknown }
   | { type: 'CHANCE_BET'; betPieces: number; skip?: boolean }
   | { type: 'CHANCE_PICK_CARD'; cardIndex: number }

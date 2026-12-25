@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   BookOpen,
+  Check,
+  CheckCircle2,
   Crown,
   FastForward,
   Flame,
@@ -175,15 +177,18 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
           </div>
         )}
 
-        {isHostControl && (
+        {!isTv && isHostControl && (
           <button
             type="button"
-            className="btn-dp-primary"
-            style={{ minHeight: 44, padding: '10px 24px', marginTop: 8, fontSize: '0.9rem' }}
-            onClick={() => send({ type: 'HOST_NEXT_STEP' })}
+            className="btn-dp-stone"
+            style={{ minHeight: 40, padding: '8px 20px', marginTop: 8, fontSize: '0.84rem' }}
+            onClick={() => {
+              soundEngine.play('click');
+              send({ type: 'HOST_NEXT_STEP' });
+            }}
           >
-            <FastForward size={15} />
-            <span>立即推進</span>
+            <FastForward size={14} />
+            <span>略過播報</span>
           </button>
         )}
       </motion.div>
@@ -425,6 +430,21 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
     const isPrison = room.activeMatch.kind === 'PRISON_MATCH';
     const isControllerTutorial = !isTv && room.settings.displayMode === 'TV_AND_MOBILE';
     const isParticipant = me ? room.activeMatch.participantIds.includes(me.id) : false;
+    const readySet = new Set(room.phaseReadyIds ?? []);
+    const participants = room.activeMatch.participantIds
+      .map((pid) => room.players.find((p) => p.id === pid))
+      .filter((p): p is NonNullable<typeof p> => Boolean(p));
+    const readyCount = participants.filter((p) => readySet.has(p.id)).length;
+    const totalCount = participants.length;
+    const isSelfReady = Boolean(me && readySet.has(me.id));
+    const isLaunching = Boolean(room.timer);
+
+    const handleToggleReady = () => {
+      if (!isParticipant || isTv) return;
+      soundEngine.play(isSelfReady ? 'click' : 'lock');
+      send({ type: 'TOGGLE_PHASE_READY' });
+    };
+
     const stageLabel =
       room.activeMatch.kind === 'MAIN_MATCH'
         ? `DAY ${room.day} · 主賽`
@@ -456,6 +476,27 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
             );
           })}
         </div>
+      </div>
+    );
+
+    const renderReadyChips = (compact = false) => (
+      <div className="dp-ready-chips" data-compact={compact ? 'true' : undefined}>
+        {participants.map((p) => {
+          const done = readySet.has(p.id);
+          return (
+            <span
+              key={p.id}
+              className="dp-ready-chip"
+              data-ready={done ? 'true' : 'false'}
+              data-self={!isTv && p.id === room.selfId ? 'true' : undefined}
+            >
+              <span className="dp-ready-chip-icon" aria-hidden="true">
+                {done ? <Check size={11} strokeWidth={3} /> : <span className="dp-ready-dot" />}
+              </span>
+              <span className="dp-ready-chip-name">{p.name}</span>
+            </span>
+          );
+        })}
       </div>
     );
 
@@ -494,7 +535,20 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
 
             <div className="dp-tutorial-tv-banner">
               <Monitor size={15} />
-              <span>大螢幕正播報規則簡報，您可於手機隨時翻閱圖解手冊。</span>
+              <span>大螢幕正播報規則，請確認理解規則後按下準備完成。</span>
+            </div>
+
+            {/* Participant Ready Progress */}
+            <div className="dp-ready-box" data-launching={isLaunching ? 'true' : undefined}>
+              <div className="dp-ready-box-head">
+                <span className="dp-ready-box-label">
+                  {isLaunching ? '全員就緒 · 即將開賽' : '參賽者準備進度'}
+                </span>
+                <span className="dp-ready-box-count font-display tabular">
+                  {readyCount} / {totalCount}
+                </span>
+              </div>
+              {renderReadyChips()}
             </div>
 
             {exilePredictionCard}
@@ -503,7 +557,7 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
               <button
                 type="button"
                 className="btn-dp-secondary"
-                style={{ width: '100%', minHeight: 46 }}
+                style={{ width: '100%', minHeight: 44 }}
                 onClick={() => {
                   soundEngine.play('click');
                   setControllerRulesOpen(true);
@@ -513,15 +567,30 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
                 <span>查看圖解規則</span>
               </button>
 
-              {isHostControl && (
+              {isParticipant && (
                 <button
                   type="button"
-                  className="btn-dp-primary"
+                  className={isSelfReady ? 'btn-dp-ready-done' : 'btn-dp-primary'}
                   style={{ width: '100%', minHeight: 48 }}
-                  onClick={() => send({ type: 'HOST_NEXT_STEP' })}
+                  onClick={handleToggleReady}
                 >
-                  <Flame size={17} />
-                  <span>開始賽局</span>
+                  <CheckCircle2 size={17} />
+                  <span>{isSelfReady ? '已準備完成（點擊取消）' : '已了解規則 · 準備完成'}</span>
+                </button>
+              )}
+
+              {isHostControl && !isLaunching && (
+                <button
+                  type="button"
+                  className="btn-dp-stone"
+                  style={{ width: '100%', minHeight: 40, fontSize: '0.82rem' }}
+                  onClick={() => {
+                    soundEngine.play('lock');
+                    send({ type: 'HOST_NEXT_STEP' });
+                  }}
+                >
+                  <Flame size={15} />
+                  <span>房主直接開賽</span>
                 </button>
               )}
             </div>
@@ -535,7 +604,7 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
       );
     }
 
-    // View B: ALL_MOBILE (Desktop & Mobile — single-screen zero-scroll visual manual matching devilsplan.jaehan.blog)
+    // View B: ALL_MOBILE (Desktop & Mobile — single-screen zero-scroll visual manual + participant ready check)
     if (!isTv) {
       return (
         <motion.div
@@ -546,39 +615,70 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
         >
           <div className="dp-tutorial-context-bar">
             <span className={`zone-pill ${isPrison ? 'prison' : 'living'}`}>{stageLabel}</span>
-            <span className="dp-tutorial-reason">{room.activeMatch.dispatchReason}</span>
+            <span className="dp-tutorial-reason">
+              {isLaunching ? '全員就緒 · 即將開賽' : `準備完成 ${readyCount} / ${totalCount}`}
+            </span>
           </div>
 
           {exilePredictionCard}
 
           <RulesManualViewer
             gameId={room.activeMatch.gameId}
-            finishLabel={isHostControl ? '開始遊戲' : '確認'}
-            onFinish={isHostControl ? () => send({ type: 'HOST_NEXT_STEP' }) : undefined}
+            finishLabel={
+              isParticipant
+                ? isSelfReady
+                  ? '已準備完成'
+                  : '已了解規則 · 準備完成'
+                : '確認'
+            }
+            onFinish={
+              isParticipant && !isSelfReady
+                ? () => handleToggleReady()
+                : undefined
+            }
           />
 
-          {isHostControl && (
-            <button
-              type="button"
-              className="btn-dp-primary dp-tutorial-quick-start"
-              onClick={() => send({ type: 'HOST_NEXT_STEP' })}
-            >
-              <Flame size={16} />
-              <span>開始賽局</span>
-            </button>
-          )}
+          <div className="dp-tutorial-ready-footer" data-launching={isLaunching ? 'true' : undefined}>
+            {renderReadyChips(true)}
+            <div className="dp-tutorial-ready-btns">
+              {isParticipant && (
+                <button
+                  type="button"
+                  className={isSelfReady ? 'btn-dp-ready-done' : 'btn-dp-primary'}
+                  style={{ flex: 1, minHeight: 44 }}
+                  onClick={handleToggleReady}
+                >
+                  <CheckCircle2 size={16} />
+                  <span>{isSelfReady ? '已準備完成' : '準備完成'}</span>
+                </button>
+              )}
+              {isHostControl && !isLaunching && (
+                <button
+                  type="button"
+                  className="btn-dp-stone dp-host-override-btn"
+                  onClick={() => {
+                    soundEngine.play('lock');
+                    send({ type: 'HOST_NEXT_STEP' });
+                  }}
+                >
+                  <Flame size={15} />
+                  <span>直接開始</span>
+                </button>
+              )}
+            </div>
+          </div>
         </motion.div>
       );
     }
 
-    // View C: TV Projector Broadcast (/tv/:code — 1440x900 widescreen theatre briefing)
+    // View C: TV Projector Broadcast (/tv/:code — 1440x900 widescreen theatre briefing, zero manual clicks required)
     return (
       <motion.div
         key={`${room.activeMatch.gameId}-${room.activeMatch.kind}-tv`}
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         className="dp-tutorial-split"
-        style={{ padding: '20px 12px' }}
+        style={{ padding: '16px 12px' }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -609,7 +709,7 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 4 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 2 }}>
             {meta.rulesBullets.map((line, i) => (
               <div
                 key={i}
@@ -650,36 +750,61 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
             ))}
           </div>
 
-          {isHostControl && (
-            <div style={{ marginTop: 4 }}>
-              <button
-                type="button"
-                className="btn-dp-primary"
-                style={{ width: 'auto', minWidth: 200 }}
-                onClick={() => send({ type: 'HOST_NEXT_STEP' })}
-              >
-                <Flame size={17} />
-                <span>開始賽局</span>
-              </button>
+          {/* TV Live Participant Ready Board */}
+          <div className="dp-tv-ready-board" data-launching={isLaunching ? 'true' : undefined}>
+            <div className="dp-tv-ready-head">
+              <span className="dp-tv-ready-title">
+                {isLaunching ? '全員就緒 · 即將開賽' : '請所有參賽者於手機按下「準備完成」'}
+              </span>
+              <span className="dp-tv-ready-counter font-display tabular">
+                {readyCount} / {totalCount}
+              </span>
             </div>
-          )}
+            <div className="dp-tv-ready-grid">
+              {participants.map((p) => {
+                const done = readySet.has(p.id);
+                return (
+                  <div
+                    key={p.id}
+                    className="dp-tv-ready-card"
+                    data-ready={done ? 'true' : 'false'}
+                  >
+                    <AvatarBubble avatar={p.avatar} name={p.name} size={28} highlightGold={done} />
+                    <span className="dp-tv-ready-name">{p.name}</span>
+                    <span className="dp-tv-ready-status">
+                      {done ? (
+                        <>
+                          <Check size={13} strokeWidth={3} />
+                          <span>已準備</span>
+                        </>
+                      ) : (
+                        <span>閱讀中</span>
+                      )}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'center' }}>
-          <RulesManualViewer
-            gameId={room.activeMatch.gameId}
-            finishLabel={isHostControl ? '開始遊戲' : '確認'}
-            onFinish={isHostControl ? () => send({ type: 'HOST_NEXT_STEP' }) : undefined}
-          />
+          <RulesManualViewer gameId={room.activeMatch.gameId} />
         </div>
       </motion.div>
     );
   }
 
-  // 5. MATCH_RESULT (Animated Standings Shuffle + Living/Prison/Revival Badges)
+  // 5. MATCH_RESULT (Animated Standings Shuffle + Living/Prison/Revival Badges + Early Continue)
   if (room.phase === 'MATCH_RESULT' && room.lastMatchResult) {
     const res = room.lastMatchResult;
     const meta = getGameMeta(res.gameId);
+    const readySet = new Set(room.phaseReadyIds ?? []);
+    const resultIds = res.rankings.map((r) => r.playerId);
+    const readyCount = resultIds.filter((id) => readySet.has(id)).length;
+    const totalCount = resultIds.length;
+    const isResultParticipant = Boolean(me && resultIds.includes(me.id));
+    const isResultReady = Boolean(me && readySet.has(me.id));
 
     return (
       <motion.div
@@ -792,15 +917,44 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
           })}
         </div>
 
-        {isHostControl && (
-          <button
-            type="button"
-            className="btn-dp-gold"
-            onClick={() => send({ type: 'HOST_NEXT_STEP' })}
-          >
-            <FastForward size={16} />
-            <span>進入下一階段</span>
-          </button>
+        {isTv ? (
+          <div className="dp-result-tv-foot">
+            <span>確認進度 {readyCount} / {totalCount} · 全員確認或倒數結束後自動進入下一階段</span>
+          </div>
+        ) : (
+          <div className="dp-tutorial-ready-btns">
+            {isResultParticipant && (
+              <button
+                type="button"
+                className={isResultReady ? 'btn-dp-ready-done' : 'btn-dp-gold'}
+                style={{ flex: 1, minHeight: 46 }}
+                onClick={() => {
+                  soundEngine.play(isResultReady ? 'click' : 'lock');
+                  send({ type: 'TOGGLE_PHASE_READY' });
+                }}
+              >
+                <CheckCircle2 size={16} />
+                <span>
+                  {isResultReady
+                    ? `已確認繼續 (${readyCount}/${totalCount})`
+                    : `繼續下一階段 (${readyCount}/${totalCount})`}
+                </span>
+              </button>
+            )}
+            {isHostControl && (
+              <button
+                type="button"
+                className="btn-dp-stone dp-host-override-btn"
+                onClick={() => {
+                  soundEngine.play('click');
+                  send({ type: 'HOST_NEXT_STEP' });
+                }}
+              >
+                <FastForward size={15} />
+                <span>立即前進</span>
+              </button>
+            )}
+          </div>
         )}
       </motion.div>
     );

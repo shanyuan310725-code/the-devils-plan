@@ -197,6 +197,18 @@ class SoundEngine {
     }
   }
 
+  public stopSpeaking(): void {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      if (this.masterGain && this.ctx) {
+        this.masterGain.gain.setTargetAtTime(0.55, this.ctx.currentTime, 0.08);
+      }
+    } catch {
+      // Ignore TTS cancel errors
+    }
+  }
+
   public async requestWakeLock(): Promise<void> {
     try {
       if ('wakeLock' in navigator) {
