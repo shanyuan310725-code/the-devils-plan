@@ -6976,6 +6976,117 @@ button:disabled {
   max-width: 1320px;
 }
 
+.rr-root[data-tv='true'] .rr-chamber-btn {
+  cursor: default;
+  pointer-events: none;
+}
+
+.rr-log-head-static {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 2px 6px;
+  border-bottom: 1px solid rgba(48, 48, 61, 0.72);
+}
+
+@keyframes rr-tv-scan-in {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rr-tv-scan-bar {
+  0% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(0);
+  }
+}
+
+.rr-tv-scan-banner {
+  border-radius: 14px;
+  border: 1.5px solid #8b5cf6;
+  background: linear-gradient(180deg, rgba(28, 25, 44, 0.96) 0%, rgba(19, 18, 28, 0.98) 100%);
+  box-shadow: 0 0 28px rgba(139, 92, 246, 0.28), 0 12px 30px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  pointer-events: none;
+  animation: rr-tv-scan-in 0.24s cubic-bezier(0.22, 0.85, 0.34, 1) both;
+}
+
+.rr-tv-scan-head {
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(139, 92, 246, 0.24);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.rr-tv-scan-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(139, 92, 246, 0.24);
+  border: 1px solid rgba(196, 181, 253, 0.4);
+  color: #ddd6fe;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.rr-tv-scan-actor {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: #f5f3fa;
+}
+
+.rr-tv-scan-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.rr-tv-scan-cell {
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.rr-tv-scan-cell:first-child {
+  border-right: 1px solid rgba(48, 48, 61, 0.9);
+}
+
+.rr-tv-scan-chamber {
+  font-size: 1.55rem;
+  font-weight: 800;
+  color: #f5f3fa;
+  line-height: 1;
+}
+
+.rr-tv-scan-result {
+  font-size: 0.96rem;
+  font-weight: 800;
+}
+
+.rr-tv-scan-track {
+  height: 3px;
+  width: 100%;
+  background: rgba(139, 92, 246, 0.16);
+}
+
+.rr-tv-scan-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #8b5cf6 0%, #d6b46a 100%);
+  transform-origin: left center;
+  animation: rr-tv-scan-bar 4.2s linear forwards;
+}
+
 @media (min-width: 900px) {
   .rr-root[data-tv='true'] .rr-stage {
     grid-template-columns: minmax(0, 1fr) 420px;
@@ -8035,6 +8146,26 @@ button:disabled {
     height: 40px;
     font-size: 1.35rem;
   }
+}
+
+.mp-tv-rank-legend {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(20, 19, 29, 0.85);
+  border: 1px solid #2b2938;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: #a5a3b3;
+}
+
+.mp-tv-rank-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #d6b46a;
 }
 
 /* Handheld Mobile Controller (TV_AND_MOBILE /r/:code — fits 100% in 390x844) */

@@ -247,15 +247,17 @@ export const MatchBoardRouter: React.FC<MatchBoardRouterProps> = ({ room, isTv, 
               <span>{controllerCompact ? '顯示盤面' : '精簡操作'}</span>
             </button>
           )}
-          <button
-            type="button"
-            aria-label="遊戲規則"
-            className="btn-dp-stone dp-match-rules-btn"
-            onClick={() => setShowRules(true)}
-          >
-            <BookOpen size={15} />
-            <span className="dp-match-rules-label">遊戲規則</span>
-          </button>
+          {!isTv && (
+            <button
+              type="button"
+              aria-label="遊戲規則"
+              className="btn-dp-stone dp-match-rules-btn"
+              onClick={() => setShowRules(true)}
+            >
+              <BookOpen size={15} />
+              <span className="dp-match-rules-label">遊戲規則</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -338,10 +340,12 @@ export const MatchBoardRouter: React.FC<MatchBoardRouterProps> = ({ room, isTv, 
 
       {renderGame()}
 
-      <RulesManualModal
-        gameId={showRules ? match.gameId : null}
-        onClose={() => setShowRules(false)}
-      />
+      {!isTv && (
+        <RulesManualModal
+          gameId={showRules ? match.gameId : null}
+          onClose={() => setShowRules(false)}
+        />
+      )}
     </div>
   );
 };

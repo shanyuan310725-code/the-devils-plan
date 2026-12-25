@@ -129,20 +129,20 @@ const RussianRouletteInner: React.FC<{
         entry.chambers.length === 2
     );
 
+  const latestScanId = latestScanEntry?.id ?? 0;
   const showScanPopup = Boolean(
     latestScanEntry &&
-      latestScanEntry.id !== dismissedPopupId &&
+      latestScanId !== dismissedPopupId &&
       pub.subPhase === 'ACTION' &&
       pub.turnsElapsed > 0
   );
 
-  // Auto-dismiss scan reveal popup after 4.5s
+  // Auto-dismiss scan reveal popup / TV banner after 4.2s (keyed on primitive ID so WS updates never reset it)
   useEffect(() => {
-    if (!showScanPopup || !latestScanEntry) return;
-    const targetId = latestScanEntry.id;
-    const t = window.setTimeout(() => setDismissedPopupId(targetId), 4500);
+    if (!showScanPopup || !latestScanId) return;
+    const t = window.setTimeout(() => setDismissedPopupId(latestScanId), 4200);
     return () => window.clearTimeout(t);
-  }, [showScanPopup, latestScanEntry]);
+  }, [showScanPopup, latestScanId]);
 
   const activePid = pub.seatIds[pub.currentSeatIndex];
   const activePlayer = room.players.find((p) => p.id === activePid);
@@ -747,7 +747,8 @@ const RussianRouletteInner: React.FC<{
                   key={`chamber-${chIdx}`}
                   type="button"
                   className="rr-chamber-btn"
-                  data-memo={!isRevealedLive && pub.subPhase === 'ACTION' ? memo : undefined}
+                  disabled={isTv}
+                  data-memo={!isTv && !isRevealedLive && pub.subPhase === 'ACTION' ? memo : undefined}
                   data-selected={isSelectedForScan ? 'true' : undefined}
                   data-revealed={
                     isRevealedLive === true
@@ -757,18 +758,20 @@ const RussianRouletteInner: React.FC<{
                       : undefined
                   }
                   style={{ left: `${leftPct}%`, top: `${topPct}%` }}
-                  onClick={() => handleChamberClick(chIdx)}
+                  onClick={isTv ? undefined : () => handleChamberClick(chIdx)}
                   title={
-                    isSelectingScan
+                    isTv
+                      ? undefined
+                      : isSelectingScan
                       ? `選擇彈室 ${label} 與 ${String.fromCharCode(65 + ((chIdx + 1) % n))}`
                       : `彈室 ${label}（點擊切換個人標記：不明／有子彈／沒有）`
                   }
                 >
                   <span className="rr-chamber-letter">{label}</span>
-                  {pub.subPhase === 'ACTION' && memo === 'bullet' && (
+                  {!isTv && pub.subPhase === 'ACTION' && memo === 'bullet' && (
                     <span className="rr-chamber-dot" aria-label="標記有子彈" />
                   )}
-                  {pub.subPhase === 'ACTION' && memo === 'empty' && (
+                  {!isTv && pub.subPhase === 'ACTION' && memo === 'empty' && (
                     <span className="rr-chamber-x" aria-label="標記沒有子彈">
                       ✕
                     </span>
@@ -815,7 +818,7 @@ const RussianRouletteInner: React.FC<{
           </div>
         </div>
 
-        {/* RIGHT COLUMN (380px): Round/Turn/Timer -> Points -> Unified Log -> 5 Action Buttons */}
+        {/* RIGHT COLUMN (380px): Round/Turn/Timer -> Points -> TV Scan Spotlight -> Unified Log -> 5 Action Buttons */}
         <aside className="rr-sidebar">
           {/* Row 1 (Desktop): Round / Turn Status / Countdown */}
           <div className="rr-side-head rr-desktop-head">
@@ -842,6 +845,32 @@ const RussianRouletteInner: React.FC<{
             </span>
           </div>
 
+          {/* TV Broadcast Non-Blocking Public Scan Spotlight (auto-dismisses in 4.2s, zero manual X, never covers drum) */}
+          {isTv && showScanPopup && latestScanEntry && latestScanEntry.chambers && (
+            <div key={`tv-scan-${latestScanEntry.id}`} className="rr-tv-scan-banner" role="status" aria-live="polite">
+              <div className="rr-tv-scan-head">
+                <span className="rr-tv-scan-badge">公開調查</span>
+                <span className="rr-tv-scan-actor">{latestScanEntry.actorName}</span>
+              </div>
+              <div className="rr-tv-scan-grid">
+                {latestScanEntry.chambers.map((c) => (
+                  <div key={c.label} className="rr-tv-scan-cell">
+                    <span className="rr-tv-scan-chamber font-display">{c.label}</span>
+                    <span
+                      className="rr-tv-scan-result"
+                      style={{ color: c.live ? '#10b981' : '#ef4444' }}
+                    >
+                      {c.live ? '● 有子彈' : '✕ 沒有子彈'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <div className="rr-tv-scan-track" aria-hidden="true">
+                <div className="rr-tv-scan-fill" />
+              </div>
+            </div>
+          )}
+
           {/* Row 2: Personal Secret Points */}
           {!isTv && canAct && (
             <div className="rr-points-row">
@@ -851,25 +880,31 @@ const RussianRouletteInner: React.FC<{
             </div>
           )}
 
-          {/* Row 3: Unified Reverse-Chronological Log Panel (Collapsible on mobile, always expanded on desktop) */}
+          {/* Row 3: Unified Reverse-Chronological Log Panel (Collapsible on mobile, static broadcast panel on TV) */}
           <div
             className="rr-log-card"
-            data-mobile-expanded={mobileLogExpanded ? 'true' : 'false'}
+            data-mobile-expanded={isTv || mobileLogExpanded ? 'true' : 'false'}
           >
-            <button
-              type="button"
-              className="rr-log-head-btn"
-              aria-expanded={mobileLogExpanded}
-              onClick={() => {
-                soundEngine.play('click');
-                setMobileLogExpanded((v) => !v);
-              }}
-            >
-              <span className="rr-log-title">紀錄</span>
-              <span className="rr-log-chevron" aria-hidden="true">
-                {mobileLogExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-              </span>
-            </button>
+            {isTv ? (
+              <div className="rr-log-head-static">
+                <span className="rr-log-title">公開紀錄</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="rr-log-head-btn"
+                aria-expanded={mobileLogExpanded}
+                onClick={() => {
+                  soundEngine.play('click');
+                  setMobileLogExpanded((v) => !v);
+                }}
+              >
+                <span className="rr-log-title">紀錄</span>
+                <span className="rr-log-chevron" aria-hidden="true">
+                  {mobileLogExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                </span>
+              </button>
+            )}
             <ol className="rr-log-list">
               {reversedTimeline.length === 0 ? (
                 <li className="rr-log-empty">
@@ -1116,8 +1151,8 @@ const RussianRouletteInner: React.FC<{
         </aside>
       </div>
 
-      {/* Centered Glowing Purple Scan Result Modal (exact devilsplan.jaehan.blog feedback) */}
-      {showScanPopup && latestScanEntry && latestScanEntry.chambers && (
+      {/* Centered Glowing Purple Scan Result Modal (player devices only; TV uses non-blocking broadcast banner) */}
+      {!isTv && showScanPopup && latestScanEntry && latestScanEntry.chambers && (
         <div
           className="rr-popup-backdrop"
           onClick={() => setDismissedPopupId(latestScanEntry.id)}

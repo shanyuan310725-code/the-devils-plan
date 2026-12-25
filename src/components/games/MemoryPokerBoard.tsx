@@ -849,17 +849,6 @@ export const MemoryPokerBoard: React.FC<GameViewProps> = ({
                 <h2 className="mp-round-title font-display tabular">
                   ROUND {pub.round} · 三勝制
                 </h2>
-                <button
-                  type="button"
-                  className="mp-ranks-btn"
-                  onClick={() => {
-                    soundEngine.play('click');
-                    setShowRanksModal(true);
-                  }}
-                >
-                  <ListOrdered size={14} aria-hidden="true" />
-                  <span>牌型</span>
-                </button>
               </div>
 
               <div className="mp-community-box">
@@ -975,10 +964,17 @@ export const MemoryPokerBoard: React.FC<GameViewProps> = ({
               );
             })}
           </ul>
+
+          {isTv && (
+            <div className="mp-tv-rank-legend">
+              <span className="mp-tv-rank-label">牌型大小（不比花色）</span>
+              <span>同花順 &gt; 四條 &gt; 葫蘆 &gt; 同花 &gt; 順子 &gt; 三條 &gt; 兩對 &gt; 一對 &gt; 散牌</span>
+            </div>
+          )}
         </div>
       </div>
 
-      {renderHandRanksModal()}
+      {!isTv && renderHandRanksModal()}
     </div>
   );
 };

@@ -1748,8 +1748,8 @@ const EquationHiLoInner: React.FC<{
         </div>
       )}
 
-      {/* "查看全部" Full-Table Overview & Log Modal */}
-      {showAllModal && (
+      {/* "查看全部" Full-Table Overview & Log Modal (never on TV) */}
+      {!isTv && showAllModal && (
         <div
           className="hl-modal-backdrop"
           onClick={() => setShowAllModal(false)}
