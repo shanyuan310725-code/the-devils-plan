@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Delete, Lock, RotateCw, Trophy, X } from 'lucide-react';
+import { Check, Delete, Lock, Trophy, X } from 'lucide-react';
 import { soundEngine } from '../../audio/soundEngine';
 import type { GameViewProps } from './BrainMassGames.tsx';
 
@@ -38,6 +38,37 @@ interface CubeCountPrivateView {
 
 const PLAYER_DOTS = ['#ef4444', '#f97316', '#3b82f6', '#22c55e', '#a855f7', '#eab308', '#ec4899', '#14b8a6'];
 
+// Exact devilsplan.jaehan.blog Cube Count projection constants:
+// Fixed 40° orthographic elevation, synchronized 12-second 360° horizontal spin, zero manual drag/zoom.
+const CUBE_ELEVATION_RAD = (40 * Math.PI) / 180;
+const CUBE_SIN_P = Math.sin(CUBE_ELEVATION_RAD);
+const CUBE_COS_P = Math.cos(CUBE_ELEVATION_RAD);
+const CUBE_SPIN_PERIOD_MS = 12_000;
+const SIDE_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+const LIGHT_NORM = Math.hypot(-0.6, 0.5);
+
+const TOP_RGB: readonly [number, number, number] = [255, 204, 76];
+const SIDE_RGB: readonly [number, number, number] = [245, 182, 46];
+const SHADE_RGB: readonly [number, number, number] = [184, 116, 15];
+const LINE_COLOR = '#6b3f0a';
+
+function lerpRgb(
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  t: number,
+  mul: number
+): string {
+  const r = Math.min(255, Math.round((a[0] + (b[0] - a[0]) * t) * mul));
+  const g = Math.min(255, Math.round((a[1] + (b[1] - a[1]) * t) * mul));
+  const bl = Math.min(255, Math.round((a[2] + (b[2] - a[2]) * t) * mul));
+  return `rgb(${r},${g},${bl})`;
+}
+
 function formatClock(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
   const m = Math.floor(s / 60);
@@ -52,169 +83,14 @@ function formatElapsed(ms: number): string {
   return `${m}:${s}`;
 }
 
-interface VoxelQuad {
-  verts: Array<[number, number, number]>;
-  normal: [number, number, number];
-  isTop: boolean;
-  ao: number; // 0..1 ambient occlusion factor
-  layerFrac: number; // 0..1 height ratio for subtle vertical warmth
-}
-
-/** Pre-build only exposed exterior unit-cube faces (strictly zero hidden internal faces) */
-function buildExposedVoxelQuads(heights: number[][], gridSize: number): VoxelQuad[] {
-  const quads: VoxelQuad[] = [];
-  let maxH = 1;
-  for (let r = 0; r < gridSize; r++) {
-    for (let c = 0; c < gridSize; c++) {
-      if ((heights[r]?.[c] ?? 0) > maxH) maxH = heights[r][c];
-    }
-  }
-
-  const cx = gridSize / 2;
-  const cz = gridSize / 2;
-  const cy = maxH / 2;
-
-  const hasVoxel = (r: number, c: number, y: number): boolean => {
-    if (r < 0 || c < 0 || r >= gridSize || c >= gridSize || y < 0) return false;
-    return y < (heights[r]?.[c] ?? 0);
-  };
-
-  for (let r = 0; r < gridSize; r++) {
-    for (let c = 0; c < gridSize; c++) {
-      const h = heights[r]?.[c] ?? 0;
-      for (let y = 0; y < h; y++) {
-        const x0 = c - cx;
-        const x1 = x0 + 1;
-        const y0 = y - cy;
-        const y1 = y0 + 1;
-        const z0 = r - cz;
-        const z1 = z0 + 1;
-        const layerFrac = maxH > 1 ? y / (maxH - 1) : 1;
-
-        // +Y Top face
-        if (!hasVoxel(r, c, y + 1)) {
-          let higherNeighbors = 0;
-          if (hasVoxel(r - 1, c, y + 1)) higherNeighbors++;
-          if (hasVoxel(r + 1, c, y + 1)) higherNeighbors++;
-          if (hasVoxel(r, c - 1, y + 1)) higherNeighbors++;
-          if (hasVoxel(r, c + 1, y + 1)) higherNeighbors++;
-          quads.push({
-            verts: [
-              [x0, y1, z0],
-              [x0, y1, z1],
-              [x1, y1, z1],
-              [x1, y1, z0],
-            ],
-            normal: [0, 1, 0],
-            isTop: true,
-            ao: Math.max(0.84, 1 - higherNeighbors * 0.045),
-            layerFrac,
-          });
-        }
-
-        // +Z Front face (r + 1)
-        if (!hasVoxel(r + 1, c, y)) {
-          const ao = hasVoxel(r + 1, c, y - 1) ? 0.93 : 1;
-          quads.push({
-            verts: [
-              [x0, y0, z1],
-              [x1, y0, z1],
-              [x1, y1, z1],
-              [x0, y1, z1],
-            ],
-            normal: [0, 0, 1],
-            isTop: false,
-            ao,
-            layerFrac,
-          });
-        }
-
-        // -Z Back face (r - 1)
-        if (!hasVoxel(r - 1, c, y)) {
-          const ao = hasVoxel(r - 1, c, y - 1) ? 0.93 : 1;
-          quads.push({
-            verts: [
-              [x1, y0, z0],
-              [x0, y0, z0],
-              [x0, y1, z0],
-              [x1, y1, z0],
-            ],
-            normal: [0, 0, -1],
-            isTop: false,
-            ao,
-            layerFrac,
-          });
-        }
-
-        // +X Right face (c + 1)
-        if (!hasVoxel(r, c + 1, y)) {
-          const ao = hasVoxel(r, c + 1, y - 1) ? 0.93 : 1;
-          quads.push({
-            verts: [
-              [x1, y0, z1],
-              [x1, y0, z0],
-              [x1, y1, z0],
-              [x1, y1, z1],
-            ],
-            normal: [1, 0, 0],
-            isTop: false,
-            ao,
-            layerFrac,
-          });
-        }
-
-        // -X Left face (c - 1)
-        if (!hasVoxel(r, c - 1, y)) {
-          const ao = hasVoxel(r, c - 1, y - 1) ? 0.93 : 1;
-          quads.push({
-            verts: [
-              [x0, y0, z0],
-              [x0, y0, z1],
-              [x0, y1, z1],
-              [x0, y1, z0],
-            ],
-            normal: [-1, 0, 0],
-            isTop: false,
-            ao,
-            layerFrac,
-          });
-        }
-      }
-    }
-  }
-  return quads;
-}
-
-/** Interactive 3D Golden Voxel Cluster Canvas (Zero-WebGL-Failure High-DPI Perspective Engine) */
+/** Fixed-40° Orthographic Auto-Rotating Golden Voxel Viewport (1:1 devilsplan.jaehan.blog) */
 const GoldenVoxelViewport: React.FC<{
   heights: number[][];
   gridSize: number;
-  roundKey: string;
-  autoOrbit?: boolean;
+  spinFrom: number;
   isTv?: boolean;
-}> = ({ heights, gridSize, roundKey, autoOrbit, isTv }) => {
+}> = ({ heights, gridSize, spinFrom, isTv }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [interacted, setInteracted] = useState(false);
-
-  const cameraRef = useRef({
-    yaw: 0.62,
-    pitch: 0.62,
-    zoom: 1,
-    velYaw: 0,
-    velPitch: 0,
-    dragging: false,
-    lastX: 0,
-    lastY: 0,
-  });
-
-  // Reset viewing angle cleanly on round change inside effect
-  useEffect(() => {
-    cameraRef.current.yaw = 0.62;
-    cameraRef.current.pitch = 0.62;
-    cameraRef.current.zoom = 1;
-    cameraRef.current.velYaw = 0;
-    cameraRef.current.velPitch = 0;
-  }, [roundKey]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -222,34 +98,20 @@ const GoldenVoxelViewport: React.FC<{
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const quads = buildExposedVoxelQuads(heights, gridSize);
-    let rafId = 0;
-    let lastTs = performance.now();
-
-    // Studio directional light vector in camera space (warm top-front-left key light)
-    const lx = -0.32;
-    const ly = 0.84;
-    const lz = 0.44;
-    const lLen = Math.hypot(lx, ly, lz);
-    const keyLight: [number, number, number] = [lx / lLen, ly / lLen, lz / lLen];
-
-    const renderFrame = (nowTs: number) => {
-      const dt = Math.min(0.05, (nowTs - lastTs) / 1000);
-      lastTs = nowTs;
-
-      const cam = cameraRef.current;
-      if (autoOrbit && !cam.dragging) {
-        cam.yaw += dt * 0.24;
-        cam.pitch = 0.77 + Math.sin(nowTs * 0.00045) * 0.07; // 40.1° .. 48.1° (above 40° visibility guarantee)
-      } else if (!cam.dragging) {
-        cam.yaw += cam.velYaw;
-        cam.pitch = Math.max(0.18, Math.min(1.36, cam.pitch + cam.velPitch));
-        cam.velYaw *= 0.9;
-        cam.velPitch *= 0.9;
-        if (Math.abs(cam.velYaw) < 0.0001) cam.velYaw = 0;
-        if (Math.abs(cam.velPitch) < 0.0001) cam.velPitch = 0;
+    let maxH = 1;
+    for (let r = 0; r < gridSize; r++) {
+      for (let c = 0; c < gridSize; c++) {
+        const h = heights[r]?.[c] ?? 0;
+        if (h > maxH) maxH = h;
       }
+    }
+    const heightSpan = Math.max(gridSize, maxH);
+    const halfGrid = gridSize / 2;
+    const halfHeight = maxH / 2;
 
+    let rafId = 0;
+
+    const renderFrame = () => {
       const rect = canvas.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const w = Math.max(1, Math.round(rect.width));
@@ -262,121 +124,130 @@ const GoldenVoxelViewport: React.FC<{
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
 
-      const cosY = Math.cos(cam.yaw);
-      const sinY = Math.sin(cam.yaw);
-      const cosP = Math.cos(cam.pitch);
-      const sinP = Math.sin(cam.pitch);
+      const angle = -((2 * (Date.now() - spinFrom)) / CUBE_SPIN_PERIOD_MS) * Math.PI;
+      const cosA = Math.cos(angle);
+      const sinA = Math.sin(angle);
 
-      const cameraDist = gridSize * 2.55 + 5.2;
-      const fovScale = Math.min(w, h) * (isTv ? 0.86 : 0.78) * cam.zoom * (cameraDist / (gridSize * 1.48 + 2.4));
+      const diag = gridSize * Math.SQRT2;
+      const unitScale = Math.min(
+        (w - 24) / diag,
+        (h - 24) / (heightSpan * CUBE_COS_P + diag * CUBE_SIN_P)
+      );
 
-      const project = (vx: number, vy: number, vz: number): [number, number, number] => {
-        // Rotate around Y (yaw)
-        const rx = vx * cosY - vz * sinY;
-        const rz1 = vx * sinY + vz * cosY;
-        // Rotate around X (pitch)
-        const ry = vy * cosP - rz1 * sinP;
-        const rz = vy * sinP + rz1 * cosP;
+      if (unitScale > 0) {
+        const project = (gx: number, gy: number, gz: number): [number, number] => {
+          const dx = gx - halfGrid;
+          const dz = gz - halfGrid;
+          const dy = gy - halfHeight;
+          return [
+            w * 0.5 + (dx * cosA + dz * sinA) * unitScale,
+            h * 0.5 + (-dy * CUBE_COS_P + (-dx * sinA + dz * cosA) * CUBE_SIN_P) * unitScale,
+          ];
+        };
 
-        const zCam = cameraDist - rz;
-        const persp = fovScale / Math.max(1.2, zCam);
-        return [w * 0.5 + rx * persp, h * 0.51 - ry * persp, zCam];
-      };
+        const depthOf = (gx: number, gy: number, gz: number): number =>
+          (-gx * sinA + gz * cosA) * CUBE_COS_P + gy * CUBE_SIN_P;
 
-      const rotVec = (nx: number, ny: number, nz: number): [number, number, number] => {
-        const rx = nx * cosY - nz * sinY;
-        const rz1 = nx * sinY + nz * cosY;
-        const ry = ny * cosP - rz1 * sinP;
-        const rz = ny * sinP + rz1 * cosP;
-        return [rx, ry, rz];
-      };
+        const cubes: Array<{
+          depth: number;
+          faces: Array<{ pts: Array<[number, number]>; fill: string }>;
+        }> = [];
 
-      const drawList: Array<{
-        pts: Array<[number, number]>;
-        depth: number;
-        fill: string;
-        strokeWidth: number;
-      }> = [];
+        for (let r = 0; r < gridSize; r++) {
+          for (let c = 0; c < gridSize; c++) {
+            const colH = heights[r]?.[c] ?? 0;
+            for (let y = 0; y < colH; y++) {
+              const faces: Array<{ pts: Array<[number, number]>; fill: string }> = [];
 
-      for (let i = 0; i < quads.length; i++) {
-        const q = quads[i];
-        const [rnx, rny, rnz] = rotVec(q.normal[0], q.normal[1], q.normal[2]);
+              // Top face of column
+              if (y === colH - 1) {
+                const topShade = 0.86 + (0.14 * colH) / heightSpan;
+                faces.push({
+                  pts: [
+                    project(c, colH, r),
+                    project(c + 1, colH, r),
+                    project(c + 1, colH, r + 1),
+                    project(c, colH, r + 1),
+                  ],
+                  fill: lerpRgb(TOP_RGB, TOP_RGB, 0, topShade),
+                });
+              }
 
-        // Project all 4 vertices
-        const p0 = project(q.verts[0][0], q.verts[0][1], q.verts[0][2]);
-        const p1 = project(q.verts[1][0], q.verts[1][1], q.verts[1][2]);
-        const p2 = project(q.verts[2][0], q.verts[2][1], q.verts[2][2]);
-        const p3 = project(q.verts[3][0], q.verts[3][1], q.verts[3][2]);
+              // Visible exterior vertical faces
+              for (const [dc, dr] of SIDE_DIRS) {
+                const nc = c + dc;
+                const nr = r + dr;
+                const inBounds = nc >= 0 && nr >= 0 && nc < gridSize && nr < gridSize;
+                if (inBounds && (heights[nr]?.[nc] ?? 0) > y) continue;
 
-        // Screen-space winding back-face cull (strict perspective accuracy)
-        const cross =
-          (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p1[1] - p0[1]) * (p2[0] - p0[0]);
-        if (cross >= 0) continue;
+                const facing = -dc * sinA + dr * cosA;
+                if (facing <= 1e-4) continue;
 
-        // Exact camera-eye squared distance for artifact-free perspective painter's sort
-        const cx3 = (q.verts[0][0] + q.verts[1][0] + q.verts[2][0] + q.verts[3][0]) * 0.25;
-        const cy3 = (q.verts[0][1] + q.verts[1][1] + q.verts[2][1] + q.verts[3][1]) * 0.25;
-        const cz3 = (q.verts[0][2] + q.verts[1][2] + q.verts[2][2] + q.verts[3][2]) * 0.25;
-        const [rcx, rcy, rcz] = rotVec(cx3, cy3, cz3);
-        const dzCam = cameraDist - rcz;
-        const depthDistSq = rcx * rcx + rcy * rcy + dzCam * dzCam;
+                const lightT = Math.max(
+                  0,
+                  Math.min(1, (-0.6 * (dc * cosA + dr * sinA) + 0.5 * facing + LIGHT_NORM) / (2 * LIGHT_NORM))
+                );
+                const aoMul = inBounds ? 0.9 : 1;
 
-        // Studio Golden Directional Shading matching devilsplan.jaehan.blog
-        const ndotl = Math.max(
-          0,
-          rnx * keyLight[0] + rny * keyLight[1] + rnz * keyLight[2]
-        );
+                const pts: Array<[number, number]> =
+                  dc !== 0
+                    ? (() => {
+                        const xEdge = dc > 0 ? c + 1 : c;
+                        return [
+                          project(xEdge, y, r),
+                          project(xEdge, y, r + 1),
+                          project(xEdge, y + 1, r + 1),
+                          project(xEdge, y + 1, r),
+                        ];
+                      })()
+                    : (() => {
+                        const zEdge = dr > 0 ? r + 1 : r;
+                        return [
+                          project(c, y, zEdge),
+                          project(c + 1, y, zEdge),
+                          project(c + 1, y + 1, zEdge),
+                          project(c, y + 1, zEdge),
+                        ];
+                      })();
 
-        let rCol: number;
-        let gCol: number;
-        let bCol: number;
-        if (q.isTop) {
-          // Luminous warm honey-gold top face (#facd4b .. #ebba34)
-          const t = (0.86 + ndotl * 0.16) * q.ao * (0.95 + q.layerFrac * 0.07);
-          rCol = Math.min(255, Math.round(252 * t));
-          gCol = Math.min(255, Math.round(205 * t));
-          bCol = Math.min(255, Math.round(74 * t));
-        } else {
-          // Side faces: warm golden amber on lit side (#e4a622) -> rich ochre (#be7f0f)
-          const sideT = (0.72 + ndotl * 0.34) * q.ao * (0.94 + q.layerFrac * 0.08);
-          rCol = Math.min(255, Math.round(232 * sideT));
-          gCol = Math.min(255, Math.round(166 * sideT));
-          bCol = Math.min(255, Math.round(34 * sideT));
+                faces.push({
+                  pts,
+                  fill: lerpRgb(SHADE_RGB, SIDE_RGB, lightT, aoMul),
+                });
+              }
+
+              if (faces.length > 0) {
+                cubes.push({
+                  depth: depthOf(c + 0.5, y + 0.5, r + 0.5),
+                  faces,
+                });
+              }
+            }
+          }
         }
 
-        const pxSize = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
-        drawList.push({
-          pts: [
-            [p0[0], p0[1]],
-            [p1[0], p1[1]],
-            [p2[0], p2[1]],
-            [p3[0], p3[1]],
-          ],
-          depth: depthDistSq,
-          fill: `rgb(${rCol},${gCol},${bCol})`,
-          strokeWidth: Math.max(0.95, Math.min(1.65, pxSize * 0.036)),
-        });
-      }
+        cubes.sort((a, b) => a.depth - b.depth);
 
-      // Sort farthest to nearest (descending zCam)
-      drawList.sort((a, b) => b.depth - a.depth);
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = LINE_COLOR;
+        ctx.lineWidth = Math.max(1, Math.min(1.6, 0.06 * unitScale));
 
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = '#533206';
-
-      for (let i = 0; i < drawList.length; i++) {
-        const item = drawList[i];
-        ctx.beginPath();
-        ctx.moveTo(item.pts[0][0], item.pts[0][1]);
-        ctx.lineTo(item.pts[1][0], item.pts[1][1]);
-        ctx.lineTo(item.pts[2][0], item.pts[2][1]);
-        ctx.lineTo(item.pts[3][0], item.pts[3][1]);
-        ctx.closePath();
-        ctx.fillStyle = item.fill;
-        ctx.fill();
-        ctx.lineWidth = item.strokeWidth;
-        ctx.stroke();
+        for (let i = 0; i < cubes.length; i++) {
+          const faces = cubes[i].faces;
+          for (let j = 0; j < faces.length; j++) {
+            const face = faces[j];
+            ctx.fillStyle = face.fill;
+            ctx.beginPath();
+            ctx.moveTo(face.pts[0][0], face.pts[0][1]);
+            for (let k = 1; k < face.pts.length; k++) {
+              ctx.lineTo(face.pts[k][0], face.pts[k][1]);
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
       }
 
       rafId = window.requestAnimationFrame(renderFrame);
@@ -384,76 +255,16 @@ const GoldenVoxelViewport: React.FC<{
 
     rafId = window.requestAnimationFrame(renderFrame);
     return () => window.cancelAnimationFrame(rafId);
-  }, [heights, gridSize, autoOrbit, isTv]);
-
-  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
-    cameraRef.current.dragging = true;
-    cameraRef.current.lastX = e.clientX;
-    cameraRef.current.lastY = e.clientY;
-    cameraRef.current.velYaw = 0;
-    cameraRef.current.velPitch = 0;
-    if (!interacted) setInteracted(true);
-  };
-
-  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!cameraRef.current.dragging) return;
-    const dx = e.clientX - cameraRef.current.lastX;
-    const dy = e.clientY - cameraRef.current.lastY;
-    cameraRef.current.lastX = e.clientX;
-    cameraRef.current.lastY = e.clientY;
-
-    const dYaw = dx * 0.0085;
-    const dPitch = dy * 0.0075;
-    cameraRef.current.yaw += dYaw;
-    cameraRef.current.pitch = Math.max(
-      0.18,
-      Math.min(1.36, cameraRef.current.pitch + dPitch)
-    );
-    cameraRef.current.velYaw = dYaw * 0.65;
-    cameraRef.current.velPitch = dPitch * 0.5;
-  };
-
-  const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-    cameraRef.current.dragging = false;
-  };
-
-  const onWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    if (isTv) return;
-    const factor = e.deltaY > 0 ? 0.94 : 1.06;
-    cameraRef.current.zoom = Math.max(0.72, Math.min(1.48, cameraRef.current.zoom * factor));
-  };
-
-  const onDoubleClick = () => {
-    cameraRef.current.yaw = 0.62;
-    cameraRef.current.pitch = 0.62;
-    cameraRef.current.zoom = 1;
-    cameraRef.current.velYaw = 0;
-    cameraRef.current.velPitch = 0;
-  };
+  }, [heights, gridSize, spinFrom]);
 
   return (
     <div className="cc-canvas-wrap" data-tv={isTv ? 'true' : undefined}>
       <canvas
         ref={canvasRef}
+        role="img"
         className="cc-canvas"
-        aria-label="3D 立體方塊群組（可拖曳旋轉觀察）"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-        onWheel={onWheel}
-        onDoubleClick={onDoubleClick}
+        aria-label="固定仰角 40° 旋轉的立體方塊圖形"
       />
-      {!interacted && !isTv && (
-        <span className="cc-orbit-hint" aria-hidden="true">
-          <RotateCw size={12} />
-          <span>拖曳旋轉視角</span>
-        </span>
-      )}
     </div>
   );
 };
@@ -727,8 +538,7 @@ export const CubeCountBoard: React.FC<GameViewProps> = ({
           <GoldenVoxelViewport
             heights={pub.heights}
             gridSize={pub.gridSize}
-            roundKey={`tv-${pub.round}-${pub.seedCode ?? ''}`}
-            autoOrbit
+            spinFrom={pub.phaseStartedAt ?? pub.phaseEndsAt - 180_000}
             isTv
           />
           {isReveal && renderRevealCard()}
@@ -834,12 +644,12 @@ export const CubeCountBoard: React.FC<GameViewProps> = ({
       {/* Player Status Pills */}
       {renderPlayerPills()}
 
-      {/* Center Interactive 3D Golden Voxel Cluster */}
+      {/* Center Fixed-40° Auto-Rotating Golden Voxel Cluster */}
       <div className="cc-arena-body">
         <GoldenVoxelViewport
           heights={pub.heights}
           gridSize={pub.gridSize}
-          roundKey={`main-${pub.round}-${pub.seedCode ?? ''}`}
+          spinFrom={pub.phaseStartedAt ?? pub.phaseEndsAt - 180_000}
         />
 
         {isReveal && (

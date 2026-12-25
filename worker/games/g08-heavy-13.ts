@@ -1,10 +1,4 @@
 import type { PlayerProfile } from '../../shared/types.ts';
-import {
-  COIN_TOSS_MS,
-  type CoinTossState,
-  createCoinToss,
-  projectPublicCoinToss,
-} from './coin-toss.ts';
 import type { GameRankEntry, ServerGameCartridge } from './types.ts';
 
 export type BaseColor = 'RED' | 'GREEN' | 'BLUE';
@@ -45,11 +39,10 @@ export interface Heavy13LastEvent {
 export interface Heavy13State {
   round: number;
   maxRounds: number;
-  subPhase: 'COIN_TOSS' | 'SUBMIT' | 'PLACE' | 'REVEAL';
+  subPhase: 'SUBMIT' | 'PLACE' | 'REVEAL';
   phaseStartedAt: number;
   phaseEndsAt: number;
   startPlayerIndex: number;
-  coinToss: CoinTossState | null;
   pedestals: Record<BaseColor, number[]>; // stacked rock numbers on each base
   pedestalBlocks: Record<BaseColor, Heavy13PedestalBlock[]>;
   handsRocks: Record<string, number[]>;
@@ -260,21 +253,19 @@ export const heavy13Cartridge: ServerGameCartridge<Heavy13State> = {
       penalties[p.id] = 0;
       lastPenalizedSeq[p.id] = 0;
     }
+    const endsAt = now + SUBMIT_MS;
     const startPlayerIndex =
       players.length > 0 ? Math.floor(Math.random() * players.length) : 0;
-    const candidateIds = players.map((p) => p.id);
-    const startPlayerId = players[startPlayerIndex]?.id ?? candidateIds[0] ?? '';
-    const coinToss = createCoinToss(candidateIds, startPlayerId, now, COIN_TOSS_MS);
+    const startPlayer = players[startPlayerIndex % Math.max(1, players.length)];
 
     return {
       state: {
         round: 1,
         maxRounds: 14,
-        subPhase: 'COIN_TOSS',
+        subPhase: 'SUBMIT',
         phaseStartedAt: now,
-        phaseEndsAt: coinToss.endsAt,
+        phaseEndsAt: endsAt,
         startPlayerIndex,
-        coinToss,
         pedestals: { RED: [], GREEN: [], BLUE: [] },
         pedestalBlocks: { RED: [], GREEN: [], BLUE: [] },
         handsRocks,
@@ -290,11 +281,11 @@ export const heavy13Cartridge: ServerGameCartridge<Heavy13State> = {
         lastPenaltyPlayerId: null,
         lastEvent: null,
         eventSeq: 0,
-        actionLog: ['正在擲硬幣決定第 1 輪先手標記持有人…'],
+        actionLog: [`第 1 輪開始：由 ${startPlayer?.name ?? '玩家'} 持有先手標記，請提交岩石牌與顏色籌碼。`],
       },
       finished: false,
-      nextAlarmAt: coinToss.endsAt,
-      announcement: '正在擲硬幣決定第 1 輪的先手標記持有人…',
+      nextAlarmAt: endsAt,
+      announcement: `第 1 輪開始，由 ${startPlayer?.name ?? '玩家'} 持有先手標記，請提交岩石牌與顏色籌碼。`,
     };
   },
 
@@ -415,22 +406,6 @@ export const heavy13Cartridge: ServerGameCartridge<Heavy13State> = {
     if (now < state.phaseEndsAt) {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
-    if (state.subPhase === 'COIN_TOSS') {
-      state.coinToss = null;
-      state.subPhase = 'SUBMIT';
-      state.phaseStartedAt = now;
-      state.phaseEndsAt = now + SUBMIT_MS;
-      const startPlayer = players[state.startPlayerIndex % Math.max(1, players.length)];
-      state.actionLog.push(
-        `先手決定：第 1 輪由 ${startPlayer?.name ?? '玩家'} 持有先手標記，請提交岩石牌與顏色籌碼。`
-      );
-      return {
-        state,
-        finished: false,
-        nextAlarmAt: state.phaseEndsAt,
-        announcement: `第 1 輪開始，由 ${startPlayer?.name ?? '玩家'} 持有先手標記，請提交岩石牌與顏色籌碼。`,
-      };
-    }
     if (state.subPhase === 'SUBMIT') {
       state.queue = buildPlacementQueue(state, players);
       state.skippedStack = [];
@@ -497,11 +472,10 @@ export const heavy13Cartridge: ServerGameCartridge<Heavy13State> = {
       phaseStartedAt: state.phaseStartedAt,
       phaseEndsAt: state.phaseEndsAt,
       startPlayerIndex: state.startPlayerIndex,
-      coinToss: projectPublicCoinToss(state.coinToss),
       pedestals: state.pedestals,
       pedestalBlocks: state.pedestalBlocks,
       submittedIds: Object.keys(state.submissions),
-      roundCards: state.subPhase === 'SUBMIT' || state.subPhase === 'COIN_TOSS' ? [] : state.roundCards,
+      roundCards: state.subPhase === 'SUBMIT' ? [] : state.roundCards,
       activePlacer: head,
       queue: state.queue,
       skippedStack: state.skippedStack,

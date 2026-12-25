@@ -4,7 +4,6 @@ import type { PlayerProfile } from '../../../shared/types.ts';
 import { soundEngine } from '../../audio/soundEngine.ts';
 import { useColorblind } from '../../utils/colorVision.ts';
 import type { GameViewProps } from './BrainMassGames.tsx';
-import { CoinTossStage, type PublicCoinTossView } from './CoinTossStage.tsx';
 
 type BaseColor = 'RED' | 'GREEN' | 'BLUE';
 type ChipColor = BaseColor | 'RAINBOW';
@@ -37,11 +36,10 @@ interface Heavy13LastEvent {
 interface Heavy13PublicView {
   round: number;
   maxRounds: number;
-  subPhase: 'COIN_TOSS' | 'SUBMIT' | 'PLACE' | 'REVEAL';
+  subPhase: 'SUBMIT' | 'PLACE' | 'REVEAL';
   phaseStartedAt?: number;
   phaseEndsAt: number;
   startPlayerIndex: number;
-  coinToss?: PublicCoinTossView | null;
   pedestals: Record<BaseColor, number[]>;
   pedestalBlocks?: Record<BaseColor, Heavy13PedestalBlock[]>;
   submittedIds: string[];
@@ -321,22 +319,6 @@ export const HeavyThirteenBoard: React.FC<GameViewProps> = ({
   }, [room.players]);
 
   if (!pub) return null;
-
-  if (pub.subPhase === 'COIN_TOSS' && pub.coinToss) {
-    return (
-      <CoinTossStage
-        title="沉重的 13 · 先手標記擲幣"
-        subtitle="正在擲金幣決定第 1 輪的先手標記持有人…"
-        mode="roster"
-        winnerRoleLabel="先手標記"
-        coin={pub.coinToss}
-        players={room.players}
-        selfId={room.selfId}
-        isTv={isTv}
-        controllerOnly={controllerOnly}
-      />
-    );
-  }
 
   const n = room.players.length;
   const startIdx = n > 0 ? pub.startPlayerIndex % n : 0;

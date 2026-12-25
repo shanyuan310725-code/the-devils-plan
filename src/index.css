@@ -10037,12 +10037,7 @@ button:disabled {
   width: 100%;
   height: 100%;
   display: block;
-  cursor: grab;
-  touch-action: none;
-}
-
-.cc-canvas:active {
-  cursor: grabbing;
+  cursor: default;
 }
 
 .cc-orbit-hint {
