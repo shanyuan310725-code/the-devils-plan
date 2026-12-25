@@ -563,7 +563,7 @@ export function dispatchGameByPlayerCount(params: {
           playerIds: [...playerIds],
         },
       ],
-      dispatchReason: `依目前 ${count} 名玩家單桌配置（適用 ${picked.minPlayers} 至 ${picked.maxPlayers} 人）`,
+      dispatchReason: `${count} 名參賽者 · 單桌對決`,
     };
   }
 
@@ -588,9 +588,9 @@ export function dispatchGameByPlayerCount(params: {
     isParallelPods: pods.length > 1,
     pods,
     dispatchReason:
-      count < picked.minPlayers
-        ? `目前 ${count} 名玩家單桌開局（建議 ${picked.minPlayers} 至 ${picked.maxPlayers} 人）`
-        : `目前 ${count} 人超出單桌上限，已分配至 ${pods.length} 桌同步進行`,
+      pods.length > 1
+        ? `${count} 名參賽者 · 分為 ${pods.length} 桌同步進行`
+        : `${count} 名參賽者 · 單桌對決`,
   };
 }
 

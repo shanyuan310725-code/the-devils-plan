@@ -1012,7 +1012,9 @@ export class RoomDurableObject extends DurableObject {
     };
     room.podRuntimes = [];
     room.phase = 'MATCH_TUTORIAL';
-    room.announcement = `${kindTitle}的遊戲為「${meta.titleZh}」。${dispatched.dispatchReason}。`;
+    room.announcement = dispatched.isParallelPods
+      ? `${kindTitle}的遊戲為「${meta.titleZh}」，將分為 ${dispatched.pods.length} 桌同步進行。請確認規則後按下準備完成。`
+      : `${kindTitle}的遊戲為「${meta.titleZh}」。請確認規則後按下準備完成。`;
     const eligibleIds = this.getEligibleReadyIds(room);
     room.phaseReadyIds = eligibleIds.filter((id) =>
       Boolean(room.players.find((p) => p.id === id)?.isBot)
