@@ -752,7 +752,34 @@ button:disabled {
   --color-cell-ink: #0b0b10;
 }
 
+.dp-manual-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 5, 12, 0.78);
+  backdrop-filter: blur(6px);
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.dp-manual-modal-wrap {
+  width: 100%;
+  max-width: 672px;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  display: flex;
+  justify-content: center;
+}
+
 .dp-manual-dialog {
+  width: 100%;
+  max-width: 672px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
   background-color: var(--color-manual-bg);
   background-image:
     radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.04), transparent 65%),
@@ -763,6 +790,16 @@ button:disabled {
   box-shadow: 0 26px 70px rgba(0, 0, 0, 0.72);
 }
 
+.dp-manual-header {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  text-align: center;
+  padding: 0 36px;
+}
+
 .dp-manual-badge {
   display: inline-block;
   padding: 2px 8px;
@@ -770,9 +807,38 @@ button:disabled {
   border: 1px solid var(--color-manual-line-accent);
   background: var(--color-manual-surface-deep);
   color: var(--color-manual-fg-secondary);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.2em;
+}
+
+.dp-manual-title {
+  margin: 0;
+  font-size: 1.32rem;
+  font-weight: 900;
+  color: var(--color-manual-fg);
+  line-height: 1.25;
+}
+
+.dp-manual-close-btn {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: var(--color-manual-fg-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.dp-manual-close-btn:hover {
+  color: var(--color-manual-fg);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .dp-guide-figure {
@@ -795,6 +861,113 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.dp-guide-bar-num {
+  color: var(--color-manual-fg);
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.dp-guide-bar-title {
+  flex: 1;
+  text-align: left;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--color-manual-fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dp-guide-bar-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.82rem;
+  color: var(--color-manual-fg-secondary);
+  flex-shrink: 0;
+}
+
+.dp-guide-figure-stage {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.dp-guide-figure-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform-origin: center center;
+}
+
+.dp-manual-caption {
+  min-height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+}
+
+.dp-manual-caption-text {
+  margin: 0;
+  text-align: center;
+  font-size: 0.98rem;
+  line-height: 1.62;
+  color: var(--color-manual-fg);
+  text-wrap: balance;
+}
+
+.dp-manual-footer {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+.dp-manual-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dp-manual-dots {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+
+.dp-manual-dot {
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  background: var(--color-manual-line-accent);
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.dp-manual-dot[data-active='true'] {
+  background: var(--color-manual-fg);
+}
+
+.dp-manual-count {
+  font-size: 0.88rem;
+  color: var(--color-manual-fg-secondary);
+  font-weight: 600;
+}
+
+.dp-manual-next-slot {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .dp-manual-prev-btn {
@@ -837,7 +1010,219 @@ button:disabled {
   background: #ffffff;
 }
 
-/* ==================== Mobile Portrait Ergonomics (<= 520px) ==================== */
+/* ==================== 3-View MATCH_TUTORIAL + Lobby Rules + Compact Header ==================== */
+.dp-tutorial-focused {
+  width: 100%;
+  max-width: 672px;
+  margin: 0 auto;
+  padding: 6px 0 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.dp-tutorial-context-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dp-tutorial-reason {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.dp-tutorial-quick-start {
+  width: 100%;
+  max-width: 358px;
+  min-height: 46px;
+  font-size: 0.94rem;
+}
+
+.dp-tutorial-controller {
+  width: 100%;
+  max-width: 440px;
+  margin: 10px auto;
+  padding: 0 4px;
+}
+
+.dp-tutorial-ctrl-card {
+  padding: 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dp-tutorial-ctrl-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dp-tutorial-role-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(139, 92, 246, 0.16);
+  border: 1px solid rgba(139, 92, 246, 0.36);
+  color: #ddd6fe;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.dp-tutorial-ctrl-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.dp-tutorial-ctrl-title {
+  margin: 0;
+  font-size: 1.48rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.dp-tutorial-ctrl-sub {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.dp-tutorial-tv-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(214, 180, 106, 0.08);
+  border: 1px solid rgba(214, 180, 106, 0.25);
+  color: var(--gold-200);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.dp-tutorial-ctrl-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin-top: 2px;
+}
+
+.dp-lobby-sub-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.dp-lobby-rule-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 56vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.dp-lobby-rule-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border-stone);
+  background: rgba(23, 23, 34, 0.9);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.dp-lobby-rule-item:hover {
+  border-color: rgba(214, 180, 106, 0.5);
+  background: rgba(33, 33, 48, 0.95);
+}
+
+.dp-lobby-rule-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dp-lobby-rule-meta strong {
+  font-size: 0.84rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dp-lobby-rule-meta span {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.dp-match-rules-btn {
+  min-height: 34px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+}
+
+/* ==================== Mobile Portrait Ergonomics (<= 639px) ==================== */
+@media (max-width: 639px) {
+  .dp-manual-dialog {
+    max-width: 358px;
+    padding: 18px 16px 16px;
+    gap: 14px;
+  }
+
+  .dp-manual-title {
+    font-size: 1.24rem;
+  }
+
+  .dp-guide-figure {
+    height: 224px;
+  }
+
+  .dp-manual-caption {
+    min-height: 92px;
+    padding: 0 4px;
+  }
+
+  .dp-manual-caption-text {
+    font-size: 0.95rem;
+    line-height: 1.58;
+  }
+
+  .dp-tutorial-focused {
+    max-width: 358px;
+    padding: 2px 0 6px;
+    gap: 10px;
+  }
+
+  .dp-tutorial-quick-start {
+    min-height: 44px;
+  }
+
+  .dp-match-rules-btn {
+    width: 34px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .dp-match-rules-label {
+    display: none;
+  }
+}
+
 @media (max-width: 520px) {
   .dp-top-nav {
     padding: max(12px, env(safe-area-inset-top)) 14px 8px;
@@ -857,15 +1242,6 @@ button:disabled {
     min-height: 46px;
     padding: 10px 18px;
     font-size: 0.9rem;
-  }
-
-  .dp-manual-dialog {
-    padding: 16px 14px !important;
-    gap: 12px !important;
-  }
-
-  .dp-guide-figure {
-    height: 224px;
   }
 
   .keypad-key {

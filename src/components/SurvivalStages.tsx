@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  BookOpen,
   Crown,
   FastForward,
   Flame,
   Gavel,
   Lock,
+  Monitor,
   Shield,
   Skull,
   Sparkles,
@@ -14,7 +16,7 @@ import { getGameMeta } from '../../shared/catalog.ts';
 import type { ClientToServerMessage, ProjectedRoomView } from '../../shared/types.ts';
 import { soundEngine } from '../audio/soundEngine.ts';
 import { AvatarBubble, GameLucideIcon, LockedBadge, PieceGem } from './DpUiKit.tsx';
-import { RulesManualViewer } from './RulesManualModal.tsx';
+import { RulesManualModal, RulesManualViewer } from './RulesManualModal.tsx';
 
 interface SurvivalStagesProps {
   room: ProjectedRoomView;
@@ -31,6 +33,7 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
 }) => {
   const [curseTarget, setCurseTarget] = useState<string>('');
   const [betPieces, setBetPieces] = useState<number>(1);
+  const [controllerRulesOpen, setControllerRulesOpen] = useState(false);
 
   const me = room.selfId ? room.players.find((p) => p.id === room.selfId) : null;
 
@@ -416,54 +419,191 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
     );
   }
 
-  // 4. MATCH_TUTORIAL (Dispatched Game Card + Rules + Exile Prediction)
+  // 4. MATCH_TUTORIAL (3-View: Single-Screen Mobile Manual / Dual-Screen Standby Controller / TV Theatre)
   if (room.phase === 'MATCH_TUTORIAL' && room.activeMatch) {
     const meta = getGameMeta(room.activeMatch.gameId);
     const isPrison = room.activeMatch.kind === 'PRISON_MATCH';
+    const isControllerTutorial = !isTv && room.settings.displayMode === 'TV_AND_MOBILE';
+    const isParticipant = me ? room.activeMatch.participantIds.includes(me.id) : false;
+    const stageLabel =
+      room.activeMatch.kind === 'MAIN_MATCH'
+        ? `DAY ${room.day} · 主賽`
+        : isPrison
+        ? `DAY ${room.day} · 監獄賽`
+        : room.activeMatch.kind === 'FINAL_MATCH'
+        ? 'FINAL · 最終決賽'
+        : '單局對戰';
 
+    const exilePredictionCard = me?.zone === 'EXILE' && (
+      <div className="dp-stone-card" style={{ padding: 12, width: '100%' }}>
+        <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--gold-300)', marginBottom: 8 }}>
+          淘汰者預測：預測本局第 1 名
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {room.activeMatch.participantIds.map((pid) => {
+            const pl = room.players.find((p) => p.id === pid);
+            const picked = room.exilePredictions[me.id] === pid;
+            return (
+              <button
+                key={pid}
+                type="button"
+                className={picked ? 'btn-dp-gold' : 'btn-dp-stone'}
+                style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.8rem' }}
+                onClick={() => send({ type: 'EXILE_PREDICT', targetId: pid })}
+              >
+                {pl?.name}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+
+    // View A: Dual-Screen Handheld Controller (/r/:code in TV_AND_MOBILE)
+    if (isControllerTutorial) {
+      return (
+        <motion.div
+          key={`${room.activeMatch.gameId}-${room.activeMatch.kind}-ctrl`}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="dp-tutorial-controller"
+        >
+          <div className="dp-stone-card dp-tutorial-ctrl-card">
+            <div className="dp-tutorial-ctrl-top">
+              <span className={`zone-pill ${isPrison ? 'prison' : 'living'}`}>{stageLabel}</span>
+              <span className="dp-tutorial-role-pill">
+                {me?.zone === 'EXILE'
+                  ? '流放席觀戰'
+                  : isParticipant
+                  ? '本局參賽者'
+                  : '生活棟觀戰'}
+              </span>
+            </div>
+
+            <div className="dp-tutorial-ctrl-hero">
+              <span className="dp-icon-tile gold" style={{ width: 52, height: 52, borderRadius: 12 }}>
+                <GameLucideIcon gameId={meta.id} size={24} />
+              </span>
+              <div style={{ minWidth: 0 }}>
+                <h2 className="font-display dp-tutorial-ctrl-title">{meta.titleZh}</h2>
+                <div className="dp-tutorial-ctrl-sub">
+                  {meta.titleEn} · {meta.category}
+                </div>
+              </div>
+            </div>
+
+            <div className="dp-tutorial-tv-banner">
+              <Monitor size={15} />
+              <span>大螢幕正播報規則簡報，您可於手機隨時翻閱圖解手冊。</span>
+            </div>
+
+            {exilePredictionCard}
+
+            <div className="dp-tutorial-ctrl-actions">
+              <button
+                type="button"
+                className="btn-dp-secondary"
+                style={{ width: '100%', minHeight: 46 }}
+                onClick={() => {
+                  soundEngine.play('click');
+                  setControllerRulesOpen(true);
+                }}
+              >
+                <BookOpen size={16} />
+                <span>查看圖解規則</span>
+              </button>
+
+              {isHostControl && (
+                <button
+                  type="button"
+                  className="btn-dp-primary"
+                  style={{ width: '100%', minHeight: 48 }}
+                  onClick={() => send({ type: 'HOST_NEXT_STEP' })}
+                >
+                  <Flame size={17} />
+                  <span>開始賽局</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <RulesManualModal
+            gameId={controllerRulesOpen ? room.activeMatch.gameId : null}
+            onClose={() => setControllerRulesOpen(false)}
+          />
+        </motion.div>
+      );
+    }
+
+    // View B: ALL_MOBILE (Desktop & Mobile — single-screen zero-scroll visual manual matching devilsplan.jaehan.blog)
+    if (!isTv) {
+      return (
+        <motion.div
+          key={`${room.activeMatch.gameId}-${room.activeMatch.kind}-mobile`}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="dp-tutorial-focused"
+        >
+          <div className="dp-tutorial-context-bar">
+            <span className={`zone-pill ${isPrison ? 'prison' : 'living'}`}>{stageLabel}</span>
+            <span className="dp-tutorial-reason">{room.activeMatch.dispatchReason}</span>
+          </div>
+
+          {exilePredictionCard}
+
+          <RulesManualViewer
+            gameId={room.activeMatch.gameId}
+            finishLabel={isHostControl ? '開始遊戲' : '確認'}
+            onFinish={isHostControl ? () => send({ type: 'HOST_NEXT_STEP' }) : undefined}
+          />
+
+          {isHostControl && (
+            <button
+              type="button"
+              className="btn-dp-primary dp-tutorial-quick-start"
+              onClick={() => send({ type: 'HOST_NEXT_STEP' })}
+            >
+              <Flame size={16} />
+              <span>開始賽局</span>
+            </button>
+          )}
+        </motion.div>
+      );
+    }
+
+    // View C: TV Projector Broadcast (/tv/:code — 1440x900 widescreen theatre briefing)
     return (
       <motion.div
-        key={room.activeMatch.gameId + room.activeMatch.kind}
+        key={`${room.activeMatch.gameId}-${room.activeMatch.kind}-tv`}
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         className="dp-tutorial-split"
-        style={{
-          padding: isTv ? '20px 12px' : '10px 4px',
-        }}
+        style={{ padding: '20px 12px' }}
       >
-        {/* Left: devils-eve Theatre Briefing Column */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <span className={`zone-pill ${isPrison ? 'prison' : 'living'}`}>
-              {room.activeMatch.kind === 'MAIN_MATCH'
-                ? `DAY ${room.day} · 主賽`
-                : isPrison
-                ? `DAY ${room.day} · 監獄賽`
-                : room.activeMatch.kind === 'FINAL_MATCH'
-                ? 'FINAL · 最終決賽'
-                : '單局對戰'}
-            </span>
-            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+            <span className={`zone-pill ${isPrison ? 'prison' : 'living'}`}>{stageLabel}</span>
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
               {room.activeMatch.dispatchReason}
             </span>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <span className="dp-icon-tile gold" style={{ width: 52, height: 52, borderRadius: 12 }}>
-              <GameLucideIcon gameId={meta.id} size={24} />
+            <span className="dp-icon-tile gold" style={{ width: 54, height: 54, borderRadius: 12 }}>
+              <GameLucideIcon gameId={meta.id} size={26} />
             </span>
             <div>
               <h2
                 className="font-display"
                 style={{
                   margin: 0,
-                  fontSize: isTv ? 'clamp(2rem, 3.6vw, 2.7rem)' : '1.65rem',
+                  fontSize: 'clamp(2rem, 3.6vw, 2.7rem)',
                   fontWeight: 700,
                 }}
               >
                 {meta.titleZh}
               </h2>
-              <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 3 }}>
+              <div style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', marginTop: 3 }}>
                 {meta.titleEn} · {meta.category}
               </div>
             </div>
@@ -481,7 +621,7 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
                   borderRadius: 10,
                   background: 'rgba(23, 23, 32, 0.84)',
                   border: '1px solid var(--border-stone)',
-                  fontSize: '0.86rem',
+                  fontSize: '0.9rem',
                   color: 'var(--text-primary)',
                   lineHeight: 1.55,
                 }}
@@ -510,37 +650,12 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
             ))}
           </div>
 
-          {me?.zone === 'EXILE' && (
-            <div className="dp-stone-card" style={{ padding: 14 }}>
-              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--gold-300)', marginBottom: 8 }}>
-                淘汰者預測：預測本局第 1 名
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {room.activeMatch.participantIds.map((pid) => {
-                  const pl = room.players.find((p) => p.id === pid);
-                  const picked = room.exilePredictions[me.id] === pid;
-                  return (
-                    <button
-                      key={pid}
-                      type="button"
-                      className={picked ? 'btn-dp-gold' : 'btn-dp-stone'}
-                      style={{ minHeight: 34, padding: '4px 12px', fontSize: '0.8rem' }}
-                      onClick={() => send({ type: 'EXILE_PREDICT', targetId: pid })}
-                    >
-                      {pl?.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
           {isHostControl && (
             <div style={{ marginTop: 4 }}>
               <button
                 type="button"
                 className="btn-dp-primary"
-                style={{ width: isTv ? 'auto' : '100%', minWidth: 200 }}
+                style={{ width: 'auto', minWidth: 200 }}
                 onClick={() => send({ type: 'HOST_NEXT_STEP' })}
               >
                 <Flame size={17} />
@@ -550,7 +665,6 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
           )}
         </div>
 
-        {/* Right: Authentic devilsplan.jaehan.blog Paginated Rules Manual */}
         <div style={{ display: 'flex', justifyContent: 'center' }}>
           <RulesManualViewer
             gameId={room.activeMatch.gameId}

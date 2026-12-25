@@ -266,7 +266,7 @@ const RevolverRuleFigure: React.FC<{
 
   return (
     <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-      <svg viewBox="0 0 280 206" style={{ width: 268, height: 196 }}>
+      <svg viewBox="0 0 280 206" style={{ width: 230, height: 168, display: 'block' }}>
         {/* Outer Lug Notches */}
         {Array.from({ length: 6 }).map((_, i) => {
           const a = ((i * 60 + 60) * Math.PI) / 180;

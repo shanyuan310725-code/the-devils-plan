@@ -249,12 +249,12 @@ export const MatchBoardRouter: React.FC<MatchBoardRouterProps> = ({ room, isTv, 
           )}
           <button
             type="button"
-            className="btn-dp-stone"
-            style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.75rem' }}
+            aria-label="遊戲規則"
+            className="btn-dp-stone dp-match-rules-btn"
             onClick={() => setShowRules(true)}
           >
-            <BookOpen size={14} />
-            <span>遊戲規則</span>
+            <BookOpen size={15} />
+            <span className="dp-match-rules-label">遊戲規則</span>
           </button>
         </div>
       </div>

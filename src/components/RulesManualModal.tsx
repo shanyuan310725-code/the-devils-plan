@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ChevronLeftIcon,
@@ -39,6 +39,36 @@ export const RulesManualViewer: React.FC<RulesManualViewerProps> = ({
     });
   };
 
+  // Auto-fit figure scaling: guarantees zero clipping inside 358px x 224px mobile box across all games
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const touchStartXRef = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    const content = contentRef.current;
+    if (!stage || !content) return;
+
+    const recalc = () => {
+      content.style.transform = 'scale(1)';
+      const availW = Math.max(120, stage.clientWidth - 24);
+      const availH = Math.max(100, stage.clientHeight - 20);
+      const natW = content.scrollWidth;
+      const natH = content.scrollHeight;
+      if (natW > 0 && natH > 0) {
+        const scale = Math.min(1, availW / natW, availH / natH);
+        content.style.transform = scale < 0.995 ? `scale(${scale.toFixed(3)})` : 'scale(1)';
+      }
+    };
+
+    recalc();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(recalc) : null;
+    ro?.observe(stage);
+    return () => {
+      ro?.disconnect();
+    };
+  }, [gameId, pageIdx]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'ArrowLeft') {
@@ -62,44 +92,42 @@ export const RulesManualViewer: React.FC<RulesManualViewerProps> = ({
   const current = pages[Math.min(pageIdx, pages.length - 1)];
   const isLast = pageIdx >= pages.length - 1;
 
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 1) {
+      touchStartXRef.current = e.touches[0].clientX;
+    }
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (touchStartXRef.current === null || e.changedTouches.length === 0) return;
+    const dx = e.changedTouches[0].clientX - touchStartXRef.current;
+    touchStartXRef.current = null;
+    if (Math.abs(dx) < 48) return;
+    if (dx < 0 && !isLast) {
+      soundEngine.play('click');
+      setPageIdx((p) => Math.min(pages.length - 1, p + 1));
+    } else if (dx > 0 && pageIdx > 0) {
+      soundEngine.play('click');
+      setPageIdx((p) => Math.max(0, p - 1));
+    }
+  };
+
   return (
     <div
       className="dp-manual-dialog"
-      style={{
-        width: '100%',
-        maxWidth: 672,
-        padding: 24,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 16,
-      }}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
     >
       {/* Authentic Header: Centered RULES Pill + Bold Title + Top-Right Close Button */}
-      <header style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, textAlign: 'center' }}>
+      <header className="dp-manual-header">
         <span className="dp-manual-badge">RULES</span>
-        <h2 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 900, color: 'var(--color-manual-fg)' }}>
-          {meta.titleZh}
-        </h2>
+        <h2 className="dp-manual-title">{meta.titleZh}</h2>
         {onClose && (
           <button
             type="button"
             aria-label="關閉"
             onClick={onClose}
-            style={{
-              position: 'absolute',
-              top: -2,
-              right: -2,
-              width: 36,
-              height: 36,
-              borderRadius: 3,
-              border: 'none',
-              background: 'transparent',
-              color: 'var(--color-manual-fg-secondary)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              cursor: 'pointer',
-            }}
+            className="dp-manual-close-btn"
           >
             <XIcon />
           </button>
@@ -110,34 +138,10 @@ export const RulesManualViewer: React.FC<RulesManualViewerProps> = ({
       <div className="dp-guide-figure">
         {current.bar && (
           <div className="dp-guide-figure-bar">
-            <span
-              className="font-serif-gold tabular"
-              style={{ color: 'var(--color-manual-fg)', fontSize: '1.1rem', fontWeight: 800 }}
-            >
-              {current.bar.num}
-            </span>
-            <span
-              style={{
-                flex: 1,
-                textAlign: 'left',
-                fontSize: '0.9rem',
-                fontWeight: 700,
-                color: 'var(--color-manual-fg)',
-              }}
-            >
-              {current.bar.title}
-            </span>
+            <span className="font-serif-gold tabular dp-guide-bar-num">{current.bar.num}</span>
+            <span className="dp-guide-bar-title">{current.bar.title}</span>
             {current.bar.meta && (
-              <span
-                className="tabular"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  fontSize: '0.86rem',
-                  color: 'var(--color-manual-fg-secondary)',
-                }}
-              >
+              <span className="tabular dp-guide-bar-meta">
                 {current.bar.secret && <LockIcon />}
                 <span>{current.bar.meta}</span>
               </span>
@@ -145,53 +149,20 @@ export const RulesManualViewer: React.FC<RulesManualViewerProps> = ({
           </div>
         )}
 
-        <div
-          style={{
-            flex: 1,
-            minHeight: 0,
-            padding: 16,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          {current.figure}
+        <div ref={stageRef} className="dp-guide-figure-stage">
+          <div ref={contentRef} className="dp-guide-figure-inner">
+            {current.figure}
+          </div>
         </div>
       </div>
 
-      {/* Centered Balanced Verbatim Rule Paragraph */}
-      <div
-        style={{
-          minHeight: 88,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '0 10px',
-        }}
-      >
-        <p
-          style={{
-            margin: 0,
-            textAlign: 'center',
-            fontSize: '1rem',
-            lineHeight: 1.65,
-            color: 'var(--color-manual-fg)',
-            textWrap: 'balance',
-          }}
-        >
-          {current.text}
-        </p>
+      {/* Centered Balanced Verbatim Rule Paragraph (fixed min-height prevents footer jump) */}
+      <div className="dp-manual-caption">
+        <p className="dp-manual-caption-text">{current.text}</p>
       </div>
 
       {/* Authentic 3-Column Paginated Footer (< | Diamonds or N / M | 下一頁 >) */}
-      <footer
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr auto 1fr',
-          alignItems: 'center',
-          gap: 12,
-        }}
-      >
+      <footer className="dp-manual-footer">
         <div>
           {pageIdx > 0 && (
             <button
@@ -208,52 +179,26 @@ export const RulesManualViewer: React.FC<RulesManualViewerProps> = ({
           )}
         </div>
 
-        <div>
+        <div className="dp-manual-pager">
           {pages.length <= 6 ? (
-            <ol
-              aria-label={`${pageIdx + 1} / ${pages.length}`}
-              style={{
-                listStyle: 'none',
-                margin: 0,
-                padding: 0,
-                display: 'flex',
-                gap: 9,
-                alignItems: 'center',
-              }}
-            >
+            <ol aria-label={`${pageIdx + 1} / ${pages.length}`} className="dp-manual-dots">
               {pages.map((_, idx) => (
                 <li
                   key={idx}
                   onClick={() => setPageIdx(idx)}
-                  style={{
-                    width: 8,
-                    height: 8,
-                    transform: 'rotate(45deg)',
-                    background:
-                      idx === pageIdx
-                        ? 'var(--color-manual-fg)'
-                        : 'var(--color-manual-line-accent)',
-                    cursor: 'pointer',
-                    transition: 'background 0.15s ease',
-                  }}
+                  className="dp-manual-dot"
+                  data-active={idx === pageIdx ? 'true' : undefined}
                 />
               ))}
             </ol>
           ) : (
-            <span
-              className="tabular"
-              style={{
-                fontSize: '0.88rem',
-                color: 'var(--color-manual-fg-secondary)',
-                fontWeight: 600,
-              }}
-            >
+            <span className="tabular dp-manual-count">
               {pageIdx + 1} / {pages.length}
             </span>
           )}
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <div className="dp-manual-next-slot">
           <button
             type="button"
             className="dp-manual-next-btn"
@@ -289,17 +234,7 @@ export const RulesManualModal: React.FC<{
         exit={{ opacity: 0 }}
         transition={{ duration: 0.18 }}
         onClick={onClose}
-        style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(6, 5, 12, 0.78)',
-          backdropFilter: 'blur(6px)',
-          zIndex: 95,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: 16,
-        }}
+        className="dp-manual-backdrop"
       >
         <motion.div
           role="dialog"
@@ -309,7 +244,7 @@ export const RulesManualModal: React.FC<{
           exit={{ opacity: 0, scale: 0.96, y: 8 }}
           transition={{ duration: 0.2 }}
           onClick={(e) => e.stopPropagation()}
-          style={{ width: '100%', maxWidth: 672, maxHeight: 'calc(100dvh - 2rem)', overflowY: 'auto' }}
+          className="dp-manual-modal-wrap"
         >
           <RulesManualViewer gameId={gameId} onClose={onClose} />
         </motion.div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  BookOpen,
   Bot,
   Camera,
   Check,
@@ -23,7 +24,8 @@ import type {
   ProjectedRoomView,
 } from '../../shared/types.ts';
 import { soundEngine } from '../audio/soundEngine.ts';
-import { AvatarBubble, DpModal, PieceGem } from './DpUiKit.tsx';
+import { AvatarBubble, DpModal, GameLucideIcon, PieceGem } from './DpUiKit.tsx';
+import { RulesManualModal } from './RulesManualModal.tsx';
 
 interface JoinGateProps {
   roomCode: string;
@@ -194,6 +196,8 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
   const [maskCode, setMaskCode] = useState(false);
   const [copied, setCopied] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [rulePickerOpen, setRulePickerOpen] = useState(false);
+  const [ruleManualGameId, setRuleManualGameId] = useState<PlayableGameId | null>(null);
 
   const joinUrl =
     typeof window !== 'undefined'
@@ -217,6 +221,16 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
 
   const quickGameTitle =
     PLAYABLE_GAMES.find((g) => g.id === room.settings.quickGameId)?.titleZh ?? '';
+
+  const openLobbyRules = () => {
+    soundEngine.play('click');
+    if (room.settings.format === 'QUICK_PLAY') {
+      const target = PLAYABLE_GAMES.find((g) => g.id === room.settings.quickGameId)?.id ?? PLAYABLE_GAMES[0].id;
+      setRuleManualGameId(target);
+    } else {
+      setRulePickerOpen(true);
+    }
+  };
 
   const renderRoomBody = () => (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -468,14 +482,14 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
                 soundEngine.play('fanfare');
                 send({ type: 'START_GAME' });
               }}
-              style={{ width: '100%', minHeight: 52, fontSize: '1rem' }}
+              style={{ width: '100%', minHeight: 52, fontSize: '0.96rem', padding: '10px 14px' }}
             >
-              <Crown size={18} />
+              <Crown size={18} style={{ flexShrink: 0 }} />
               <span>
                 {notEnough
                   ? quickMeta
-                    ? `「${quickMeta.titleZh}」至少需 ${minRequired} 人（目前 ${room.players.length} 人，可新增機器人）`
-                    : '至少需 2 名參賽者（可先新增機器人）'
+                    ? `需 ${minRequired} 人開局（目前 ${room.players.length} 人）`
+                    : '至少需 2 名參賽者（可新增機器人）'
                   : `開始賽局（${room.players.length} 人）`}
               </span>
             </button>
@@ -494,6 +508,28 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           已入座，等待房主開始賽局。
         </div>
       )}
+
+      {/* Lobby Utility Row matching devilsplan.jaehan.blog mobile lobby (邀請 + 遊戲規則) */}
+      <div className="dp-lobby-sub-actions">
+        <button
+          type="button"
+          className="btn-dp-secondary"
+          style={{ minHeight: 44, fontSize: '0.86rem' }}
+          onClick={copyInvite}
+        >
+          {copied ? <Check size={15} /> : <Copy size={15} />}
+          <span>{copied ? '已複製連結' : '邀請'}</span>
+        </button>
+        <button
+          type="button"
+          className="btn-dp-secondary"
+          style={{ minHeight: 44, fontSize: '0.86rem' }}
+          onClick={openLobbyRules}
+        >
+          <BookOpen size={15} />
+          <span>遊戲規則</span>
+        </button>
+      </div>
 
       {/* Room Settings Modal */}
       <DpModal
@@ -698,6 +734,46 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           完成設定
         </button>
       </DpModal>
+
+      {/* Survival Official 12-Game Rules Picker Modal */}
+      <DpModal
+        open={rulePickerOpen}
+        onClose={() => setRulePickerOpen(false)}
+        subtitle="OFFICIAL RULEBOOKS"
+        title={`正式遊戲規則手冊（${PLAYABLE_GAMES.length} 款）`}
+      >
+        <div className="dp-lobby-rule-grid">
+          {PLAYABLE_GAMES.map((g) => (
+            <button
+              key={g.id}
+              type="button"
+              className="dp-lobby-rule-item"
+              onClick={() => {
+                soundEngine.play('click');
+                setRulePickerOpen(false);
+                setRuleManualGameId(g.id);
+              }}
+            >
+              <span className="dp-icon-tile" style={{ width: 32, height: 32, borderRadius: 8 }}>
+                <GameLucideIcon gameId={g.id} size={16} />
+              </span>
+              <span className="dp-lobby-rule-meta">
+                <strong>{g.titleZh}</strong>
+                <span>
+                  {g.minPlayers === g.maxPlayers
+                    ? `${g.minPlayers} 人`
+                    : `${g.minPlayers}–${g.maxPlayers} 人`}
+                </span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </DpModal>
+
+      <RulesManualModal
+        gameId={ruleManualGameId}
+        onClose={() => setRuleManualGameId(null)}
+      />
     </div>
   );
 
