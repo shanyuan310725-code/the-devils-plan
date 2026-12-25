@@ -6,11 +6,11 @@ import { GameLucideIcon, PlayerSeatStrip } from '../DpUiKit.tsx';
 import { RulesManualModal } from '../RulesManualModal.tsx';
 import {
   EquationPyramidBoard,
-  RectangleCountBoard,
   RemoveOneBoard,
 } from './BrainMassGames.tsx';
 import { CubeCountBoard } from './CubeCountBoard.tsx';
 import { MemoryPokerBoard } from './MemoryPokerBoard.tsx';
+import { RectangleCountBoard } from './RectangleCountBoard.tsx';
 import { GoldenAppraiserBoard, UltimateQuizBoard } from './PartyShowGames.tsx';
 import { TrafficLightBoard } from './TrafficLightBoard.tsx';
 import { HeavyThirteenBoard } from './HeavyThirteenBoard.tsx';
@@ -269,7 +269,8 @@ export const MatchBoardRouter: React.FC<MatchBoardRouterProps> = ({ room, isTv, 
         match.gameId !== 'memory_poker' &&
         match.gameId !== 'traffic_light' &&
         match.gameId !== 'cube_count' &&
-        match.gameId !== 'fence_loop' && (
+        match.gameId !== 'fence_loop' &&
+        match.gameId !== 'rectangle_count' && (
         <PlayerSeatStrip
           players={effectiveRoom.players}
           participantIds={activePodPlayerIds}

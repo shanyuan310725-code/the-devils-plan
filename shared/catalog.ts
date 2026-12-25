@@ -32,7 +32,7 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
     category: '幾何搜索・搶答',
     minPlayers: 2,
     maxPlayers: 8,
-    playable: false,
+    playable: true,
     supportsTeam: true,
     matchKinds: ['MAIN_MATCH', 'PRISON_MATCH', 'QUICK_MATCH'],
     accentColor: '#30D158',

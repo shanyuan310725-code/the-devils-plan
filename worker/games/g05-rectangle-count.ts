@@ -1,100 +1,235 @@
 import type { PlayerProfile } from '../../shared/types.ts';
 import type { GameRankEntry, ServerGameCartridge } from './types.ts';
 
+export interface RectCoords {
+  r1: number;
+  c1: number;
+  r2: number;
+  c2: number;
+}
+
+export interface RectWrongAttempt {
+  playerId: string;
+  guess: number | null; // null = 10s buzz timeout
+  at: number;
+}
+
 export interface RectangleCountState {
   round: number;
   maxRounds: number;
-  subPhase: 'PLAY' | 'REVEAL';
+  subPhase: 'OPEN' | 'BUZZED' | 'REVEAL';
+  phaseStartedAt: number;
   phaseEndsAt: number;
+  remainingOpenMs: number;
   rows: number;
   cols: number;
+  seedCode: string;
   grid: Array<Array<number | null>>;
   targetSum: number;
   exactAnswer: number;
-  sampleRects: Array<{ r1: number; c1: number; r2: number; c2: number }>;
-  submissions: Record<string, { guess: number; correct: boolean; at: number }>;
-  scores: Record<string, number>;
+  solutionRects: RectCoords[];
+  buzzerId: string | null;
+  buzzStartedAt: number | null;
+  buzzEndsAt: number | null;
+  wrongAttempts: RectWrongAttempt[];
+  wrongIds: string[];
+  roundWinnerId: string | null;
+  scores: Record<string, number>; // wins count (e.g. 0 勝 / 1 勝)
+  solveSpeedTotalMs: Record<string, number>;
+}
+
+const OPEN_DURATION_MS = 120_000;
+const BUZZ_DURATION_MS = 10_000;
+const REVEAL_DURATION_MS = 6_000;
+
+function randomSeedCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 7; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+function findMatchingRects(
+  grid: Array<Array<number | null>>,
+  targetSum: number
+): RectCoords[] {
+  const rows = grid.length;
+  const cols = grid[0]?.length ?? 0;
+  const rects: RectCoords[] = [];
+  for (let r1 = 0; r1 < rows; r1++) {
+    for (let r2 = r1; r2 < rows; r2++) {
+      for (let c1 = 0; c1 < cols; c1++) {
+        for (let c2 = c1; c2 < cols; c2++) {
+          let sum = 0;
+          let hasNumber = false;
+          for (let r = r1; r <= r2; r++) {
+            for (let c = c1; c <= c2; c++) {
+              const v = grid[r][c];
+              if (v !== null) {
+                sum += v;
+                hasNumber = true;
+              }
+            }
+          }
+          if (hasNumber && sum === targetSum) {
+            rects.push({ r1, c1, r2, c2 });
+          }
+        }
+      }
+    }
+  }
+  return rects;
 }
 
 function generateRectanglePuzzle(round: number): {
   rows: number;
   cols: number;
+  seedCode: string;
   grid: Array<Array<number | null>>;
   targetSum: number;
   exactAnswer: number;
-  sampleRects: Array<{ r1: number; c1: number; r2: number; c2: number }>;
+  solutionRects: RectCoords[];
 } {
-  const rows = 4;
-  const cols = round >= 2 ? 5 : 4;
-  const targetSum = round === 1 ? 8 : round === 2 ? 10 : 12;
+  const rows = round === 1 ? 5 : round === 2 ? 5 : 6;
+  const cols = round === 1 ? 5 : 6;
+  const targetChoices =
+    round === 1 ? [6, 7, 8, 9, 10] : round === 2 ? [8, 9, 10, 11, 12] : [9, 10, 11, 12, 14];
+  const shapeMode = Math.floor(Math.random() * 4);
 
-  for (let attempt = 0; attempt < 30; attempt++) {
+  for (let attempt = 0; attempt < 45; attempt++) {
+    const targetSum = targetChoices[Math.floor(Math.random() * targetChoices.length)];
     const grid: Array<Array<number | null>> = Array.from({ length: rows }, () =>
-      Array.from({ length: cols }, () =>
-        Math.random() < 0.22 ? null : 1 + Math.floor(Math.random() * 6)
-      )
+      Array.from({ length: cols }, () => null)
     );
 
-    const rects: Array<{ r1: number; c1: number; r2: number; c2: number }> = [];
-    for (let r1 = 0; r1 < rows; r1++) {
-      for (let r2 = r1; r2 < rows; r2++) {
-        for (let c1 = 0; c1 < cols; c1++) {
-          for (let c2 = c1; c2 < cols; c2++) {
-            let sum = 0;
-            let hasNumber = false;
-            for (let r = r1; r <= r2; r++) {
-              for (let c = c1; c <= c2; c++) {
-                const v = grid[r][c];
-                if (v !== null) {
-                  sum += v;
-                  hasNumber = true;
-                }
-              }
-            }
-            if (hasNumber && sum === targetSum) {
-              rects.push({ r1, c1, r2, c2 });
-            }
+    if (shapeMode === 0 && attempt < 15) {
+      // Iconic staircase silhouette (like devilsplan.jaehan.blog mobile ref!)
+      const flipC = Math.random() < 0.5;
+      const uniformRoll = Math.random() < 0.35;
+      const baseNum = 2;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const active = flipC ? r + c >= rows - 1 : r >= c;
+          if (active) {
+            grid[r][c] = uniformRoll ? baseNum : 1 + Math.floor(Math.random() * 5);
+          }
+        }
+      }
+    } else if (shapeMode === 1 && attempt < 25) {
+      // Architectural diamond / cross cluster with open corners
+      const cr = (rows - 1) / 2;
+      const cc = (cols - 1) / 2;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const dist = Math.abs(r - cr) + Math.abs(c - cc);
+          if (dist <= (rows + cols) * 0.36 && Math.random() < 0.86) {
+            grid[r][c] = 1 + Math.floor(Math.random() * 6);
+          }
+        }
+      }
+    } else if (shapeMode === 2 && attempt < 35) {
+      // Sculpted frame with hollow center void
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const isCenterVoid =
+            r >= 1 && r <= rows - 2 && c >= 1 && c <= cols - 2 && Math.random() < 0.65;
+          if (!isCenterVoid && Math.random() < 0.84) {
+            grid[r][c] = 1 + Math.floor(Math.random() * 5);
+          }
+        }
+      }
+    } else {
+      // Classic scattered numeric island matrix
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (Math.random() < 0.64) {
+            grid[r][c] = 1 + Math.floor(Math.random() * 6);
           }
         }
       }
     }
 
-    if (rects.length >= 4 && rects.length <= 16) {
+    const rects = findMatchingRects(grid, targetSum);
+    if (rects.length >= 4 && rects.length <= 22) {
       return {
         rows,
         cols,
+        seedCode: randomSeedCode(),
         grid,
         targetSum,
         exactAnswer: rects.length,
-        sampleRects: rects,
+        solutionRects: rects,
       };
     }
   }
 
+  // Deterministic sculpted fallback
+  const fallbackGrid: Array<Array<number | null>> = [
+    [null, null, null, null, 2],
+    [null, null, null, null, 2],
+    [null, null, null, 2, 2],
+    [null, 2, 2, 2, 2],
+    [2, 2, 2, 2, 2],
+  ];
+  const fallbackRects = findMatchingRects(fallbackGrid, 8);
   return {
-    rows: 4,
-    cols: 4,
-    grid: [
-      [3, 5, null, 2],
-      [5, null, 3, 6],
-      [2, 3, 5, null],
-      [1, 5, null, 3],
-    ],
+    rows: 5,
+    cols: 5,
+    seedCode: randomSeedCode(),
+    grid: fallbackGrid,
     targetSum: 8,
-    exactAnswer: 9,
-    sampleRects: [],
+    exactAnswer: fallbackRects.length,
+    solutionRects: fallbackRects,
   };
 }
 
 function buildRankings(state: RectangleCountState, players: PlayerProfile[]): GameRankEntry[] {
   return [...players]
-    .sort((a, b) => (state.scores[b.id] ?? 0) - (state.scores[a.id] ?? 0))
+    .sort((a, b) => {
+      const sDiff = (state.scores[b.id] ?? 0) - (state.scores[a.id] ?? 0);
+      if (sDiff !== 0) return sDiff;
+      return (state.solveSpeedTotalMs[a.id] ?? 0) - (state.solveSpeedTotalMs[b.id] ?? 0);
+    })
     .map((p, idx) => ({
       playerId: p.id,
       rank: idx + 1,
       rawScore: state.scores[p.id] ?? 0,
-      note: `${state.scores[p.id] ?? 0} 分`,
+      note: `${state.scores[p.id] ?? 0} 勝`,
     }));
+}
+
+function resolveWrongBuzz(
+  state: RectangleCountState,
+  playerId: string,
+  guess: number | null,
+  players: PlayerProfile[],
+  now: number
+): string {
+  const actorName = players.find((p) => p.id === playerId)?.name ?? '玩家';
+  state.wrongAttempts.push({ playerId, guess, at: now });
+  if (!state.wrongIds.includes(playerId)) {
+    state.wrongIds.push(playerId);
+  }
+  state.buzzerId = null;
+  state.buzzStartedAt = null;
+  state.buzzEndsAt = null;
+
+  const reason =
+    guess === null ? `${actorName} 搶答超時（10 秒未作答）` : `${actorName} 作答「${guess}」錯誤`;
+
+  if (state.wrongIds.length >= players.length) {
+    state.subPhase = 'REVEAL';
+    state.phaseStartedAt = now;
+    state.phaseEndsAt = now + REVEAL_DURATION_MS;
+    return `${reason}，全體皆未答對，公開正解（${state.exactAnswer} 個）。`;
+  }
+
+  state.subPhase = 'OPEN';
+  state.phaseStartedAt = now;
+  state.phaseEndsAt = now + Math.max(5_000, state.remainingOpenMs);
+  return `${reason}，本題無法再作答；其餘玩家可繼續搶答。`;
 }
 
 export const rectangleCountCartridge: ServerGameCartridge<RectangleCountState> = {
@@ -103,65 +238,153 @@ export const rectangleCountCartridge: ServerGameCartridge<RectangleCountState> =
   init({ players, now }) {
     const puzzle = generateRectanglePuzzle(1);
     const scores: Record<string, number> = {};
-    for (const p of players) scores[p.id] = 0;
-    const endsAt = now + 45000;
+    const solveSpeedTotalMs: Record<string, number> = {};
+    for (const p of players) {
+      scores[p.id] = 0;
+      solveSpeedTotalMs[p.id] = 0;
+    }
+    const endsAt = now + OPEN_DURATION_MS;
     return {
       state: {
         round: 1,
         maxRounds: 3,
-        subPhase: 'PLAY',
+        subPhase: 'OPEN',
+        phaseStartedAt: now,
         phaseEndsAt: endsAt,
+        remainingOpenMs: OPEN_DURATION_MS,
         ...puzzle,
-        submissions: {},
+        buzzerId: null,
+        buzzStartedAt: null,
+        buzzEndsAt: null,
+        wrongAttempts: [],
+        wrongIds: [],
+        roundWinnerId: null,
         scores,
+        solveSpeedTotalMs,
       },
       finished: false,
       nextAlarmAt: endsAt,
+      announcement: `數長方形第 1 題開始，請找出總和等於 ${puzzle.targetSum} 的長方形個數。`,
     };
   },
 
   onAction(state, playerId, action, players, now) {
-    if (state.subPhase !== 'PLAY' || state.submissions[playerId]) {
-      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
-    }
-    const guess = Number(action.guess);
-    if (!Number.isInteger(guess) || guess < 0 || guess > 99) {
-      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    const type = String(action.type ?? (action.guess !== undefined ? 'ANSWER' : 'BUZZ'));
+
+    if (type === 'BUZZ') {
+      if (state.subPhase !== 'OPEN') {
+        return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+      }
+      if (state.wrongIds.includes(playerId)) {
+        return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+      }
+      state.remainingOpenMs = Math.max(5_000, state.phaseEndsAt - now);
+      state.subPhase = 'BUZZED';
+      state.buzzerId = playerId;
+      state.buzzStartedAt = now;
+      state.buzzEndsAt = now + BUZZ_DURATION_MS;
+      state.phaseStartedAt = now;
+      state.phaseEndsAt = state.buzzEndsAt;
+      const actorName = players.find((p) => p.id === playerId)?.name ?? '玩家';
+      return {
+        state,
+        finished: false,
+        nextAlarmAt: state.phaseEndsAt,
+        announcement: `${actorName} 按下搶答鈕，須於 10 秒內輸入答案。`,
+      };
     }
 
-    const correct = guess === state.exactAnswer;
-    const correctBefore = Object.values(state.submissions).filter((s) => s.correct).length;
-    state.submissions[playerId] = { guess, correct, at: now };
+    if (type === 'ANSWER') {
+      // Allow direct answer if player is current buzzer OR if OPEN and not yet eliminated
+      if (state.subPhase === 'OPEN') {
+        if (state.wrongIds.includes(playerId)) {
+          return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+        }
+        state.remainingOpenMs = Math.max(5_000, state.phaseEndsAt - now);
+        state.buzzerId = playerId;
+      } else if (state.subPhase === 'BUZZED') {
+        if (state.buzzerId !== playerId) {
+          return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+        }
+      } else {
+        return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+      }
 
-    if (correct) {
-      const pts = Math.max(70, 140 - correctBefore * 20);
-      state.scores[playerId] = (state.scores[playerId] ?? 0) + pts;
+      const guess = Math.floor(Number(action.guess));
+      if (!Number.isFinite(guess) || guess < 0 || guess > 999) {
+        return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+      }
+
+      if (guess === state.exactAnswer) {
+        const actorName = players.find((p) => p.id === playerId)?.name ?? '玩家';
+        state.scores[playerId] = (state.scores[playerId] ?? 0) + 1;
+        state.solveSpeedTotalMs[playerId] =
+          (state.solveSpeedTotalMs[playerId] ?? 0) +
+          Math.max(0, OPEN_DURATION_MS - state.remainingOpenMs);
+        state.roundWinnerId = playerId;
+        state.buzzerId = null;
+        state.buzzStartedAt = null;
+        state.buzzEndsAt = null;
+        state.subPhase = 'REVEAL';
+        state.phaseStartedAt = now;
+        state.phaseEndsAt = now + REVEAL_DURATION_MS;
+        return {
+          state,
+          finished: false,
+          nextAlarmAt: state.phaseEndsAt,
+          announcement: `${actorName} 答對（${state.exactAnswer} 個）！獲得 1 勝。`,
+        };
+      }
+
+      const announcement = resolveWrongBuzz(state, playerId, guess, players, now);
+      return {
+        state,
+        finished: false,
+        nextAlarmAt: state.phaseEndsAt,
+        announcement,
+      };
     }
 
-    if (players.every((p) => Boolean(state.submissions[p.id]))) {
-      state.subPhase = 'REVEAL';
-      state.phaseEndsAt = now + 5000;
-    }
     return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
   },
 
   runBots(state, bots, allPlayers, now) {
-    if (state.subPhase !== 'PLAY') {
+    if (state.subPhase === 'REVEAL') {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
-    for (const bot of bots) {
-      if (state.submissions[bot.id]) continue;
-      if (Math.random() < 0.2) {
-        const offset = Math.random() < 0.55 ? 0 : Math.random() < 0.5 ? -1 : 1;
-        this.onAction(
-          state,
-          bot.id,
-          { guess: Math.max(1, state.exactAnswer + offset) },
-          allPlayers,
-          now
-        );
+
+    // If a bot currently holds the buzzer, answer quickly
+    if (state.subPhase === 'BUZZED' && state.buzzerId) {
+      const activeBot = bots.find((b) => b.id === state.buzzerId);
+      if (activeBot && now - (state.buzzStartedAt ?? now) >= 1_200) {
+        const accurate = Math.random() < 0.62;
+        const delta = Math.random() < 0.5 ? -1 : 1;
+        const guess = accurate ? state.exactAnswer : Math.max(1, state.exactAnswer + delta);
+        return this.onAction(state, activeBot.id, { type: 'ANSWER', guess }, allPlayers, now);
       }
+      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
+
+    // In OPEN phase: wait briefly if humans are still eligible so humans can count
+    const humansEligible = allPlayers.some(
+      (p) => !p.isBot && !state.wrongIds.includes(p.id)
+    );
+    const elapsed = now - state.phaseStartedAt;
+    if (humansEligible && elapsed < 7_000) {
+      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    }
+
+    const eligibleBots = bots.filter((b) => !state.wrongIds.includes(b.id));
+    if (eligibleBots.length === 0) {
+      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    }
+
+    const chance = humansEligible ? 0.16 : 0.65;
+    if (Math.random() < chance) {
+      const picker = eligibleBots[Math.floor(Math.random() * eligibleBots.length)];
+      return this.onAction(state, picker.id, { type: 'BUZZ' }, allPlayers, now);
+    }
+
     return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
   },
 
@@ -169,33 +392,65 @@ export const rectangleCountCartridge: ServerGameCartridge<RectangleCountState> =
     if (now < state.phaseEndsAt) {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
-    if (state.subPhase === 'PLAY') {
-      state.subPhase = 'REVEAL';
-      state.phaseEndsAt = now + 5000;
-      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+
+    if (state.subPhase === 'BUZZED' && state.buzzerId) {
+      const announcement = resolveWrongBuzz(state, state.buzzerId, null, players, now);
+      return {
+        state,
+        finished: false,
+        nextAlarmAt: state.phaseEndsAt,
+        announcement,
+      };
     }
+
+    if (state.subPhase === 'OPEN') {
+      state.subPhase = 'REVEAL';
+      state.phaseStartedAt = now;
+      state.phaseEndsAt = now + REVEAL_DURATION_MS;
+      return {
+        state,
+        finished: false,
+        nextAlarmAt: state.phaseEndsAt,
+        announcement: `時間結束，本題正解為 ${state.exactAnswer} 個長方形。`,
+      };
+    }
+
     if (state.round >= state.maxRounds) {
       return {
         state,
         finished: true,
         nextAlarmAt: null,
         rankings: buildRankings(state, players),
+        announcement: '數長方形全部題目結束，正在結算最終名次。',
       };
     }
 
     const nextRound = state.round + 1;
     const puzzle = generateRectanglePuzzle(nextRound);
     state.round = nextRound;
-    state.subPhase = 'PLAY';
-    state.phaseEndsAt = now + 45000;
+    state.subPhase = 'OPEN';
+    state.phaseStartedAt = now;
+    state.phaseEndsAt = now + OPEN_DURATION_MS;
+    state.remainingOpenMs = OPEN_DURATION_MS;
     state.rows = puzzle.rows;
     state.cols = puzzle.cols;
+    state.seedCode = puzzle.seedCode;
     state.grid = puzzle.grid;
     state.targetSum = puzzle.targetSum;
     state.exactAnswer = puzzle.exactAnswer;
-    state.sampleRects = puzzle.sampleRects;
-    state.submissions = {};
-    return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    state.solutionRects = puzzle.solutionRects;
+    state.buzzerId = null;
+    state.buzzStartedAt = null;
+    state.buzzEndsAt = null;
+    state.wrongAttempts = [];
+    state.wrongIds = [];
+    state.roundWinnerId = null;
+    return {
+      state,
+      finished: false,
+      nextAlarmAt: state.phaseEndsAt,
+      announcement: `數長方形第 ${nextRound} 題開始，目標數字：${puzzle.targetSum}。`,
+    };
   },
 
   projectPublic(state) {
@@ -203,22 +458,30 @@ export const rectangleCountCartridge: ServerGameCartridge<RectangleCountState> =
       round: state.round,
       maxRounds: state.maxRounds,
       subPhase: state.subPhase,
+      phaseStartedAt: state.phaseStartedAt,
       phaseEndsAt: state.phaseEndsAt,
       rows: state.rows,
       cols: state.cols,
+      seedCode: state.seedCode,
       grid: state.grid,
       targetSum: state.targetSum,
-      submittedIds: Object.keys(state.submissions),
+      buzzerId: state.buzzerId,
+      buzzStartedAt: state.buzzStartedAt,
+      buzzEndsAt: state.buzzEndsAt,
+      wrongAttempts: state.wrongAttempts,
+      wrongIds: state.wrongIds,
+      roundWinnerId: state.roundWinnerId,
       exactAnswer: state.subPhase === 'REVEAL' ? state.exactAnswer : null,
-      sampleRects: state.subPhase === 'REVEAL' ? state.sampleRects.slice(0, 12) : null,
-      submissions: state.subPhase === 'REVEAL' ? state.submissions : null,
+      solutionRects: state.subPhase === 'REVEAL' ? state.solutionRects : null,
       scores: state.scores,
     };
   },
 
   projectPrivate(state, playerId) {
     return {
-      mySubmission: state.submissions[playerId] ?? null,
+      lockedOut: state.wrongIds.includes(playerId),
+      isBuzzer: state.subPhase === 'BUZZED' && state.buzzerId === playerId,
+      myWins: state.scores[playerId] ?? 0,
     };
   },
 
