@@ -485,7 +485,8 @@ export const WallGoBoard: React.FC<GameViewProps> = ({
               Array.from({ length: 7 }).map((__, c) => {
                 const occupied = pub.pieces.some((p) => p.r === r && p.c === c);
                 const placeable = isMySetupTurn && !occupied;
-                const moveCand = availMoves.find((m) => m.r === r && m.c === c);
+                const cellMoves = availMoves.filter((m) => m.r === r && m.c === c);
+                const moveCand = cellMoves[0];
                 const isPickedBreak =
                   pendingBreakMove?.r === r && pendingBreakMove?.c === c;
                 const terrOwner = pub.territoryCells?.[`${r},${c}`];
@@ -514,10 +515,18 @@ export const WallGoBoard: React.FC<GameViewProps> = ({
                       if (moveCand) {
                         if (moveCand.needsBreak) {
                           soundEngine.play('click');
+                          // If multiple L-paths break different walls to the same cell, tapping again cycles the path
+                          let picked = moveCand;
+                          if (isPickedBreak && cellMoves.length > 1) {
+                            const curIdx = cellMoves.findIndex((m) =>
+                              edgeEquals(m.brokenWall, pendingBreakMove?.brokenWall)
+                            );
+                            picked = cellMoves[(curIdx + 1) % cellMoves.length];
+                          }
                           setTurnUi({
                             key: turnKey,
                             selectedPieceId,
-                            pendingBreakMove: moveCand,
+                            pendingBreakMove: picked,
                             destMove: null,
                           });
                         } else {
@@ -659,6 +668,7 @@ export const WallGoBoard: React.FC<GameViewProps> = ({
                       toC: destMove.c,
                       wallDir: dir,
                       useBreak: destMove.needsBreak,
+                      brokenWall: destMove.brokenWall,
                     });
                   }}
                 >
@@ -763,40 +773,66 @@ export const WallGoBoard: React.FC<GameViewProps> = ({
           </div>
         )}
 
-        {isMyPlayTurn && pendingBreakMove && (
-          <div className="wg-confirm-row">
-            <button
-              type="button"
-              className="wg-btn-secondary"
-              onClick={() => {
-                soundEngine.play('click');
-                setTurnUi({
-                  key: turnKey,
-                  selectedPieceId,
-                  pendingBreakMove: null,
-                  destMove: null,
-                });
-              }}
-            >
-              重新選擇
-            </button>
-            <button
-              type="button"
-              className="wg-btn-primary"
-              onClick={() => {
-                soundEngine.play('boom');
-                setTurnUi({
-                  key: turnKey,
-                  selectedPieceId,
-                  pendingBreakMove: null,
-                  destMove: pendingBreakMove,
-                });
-              }}
-            >
-              破牆移動
-            </button>
-          </div>
-        )}
+        {isMyPlayTurn && pendingBreakMove && (() => {
+          const altMoves = availMoves.filter(
+            (m) => m.r === pendingBreakMove.r && m.c === pendingBreakMove.c && m.needsBreak
+          );
+          return (
+            <div className="wg-confirm-row">
+              <button
+                type="button"
+                className="wg-btn-secondary"
+                onClick={() => {
+                  soundEngine.play('click');
+                  setTurnUi({
+                    key: turnKey,
+                    selectedPieceId,
+                    pendingBreakMove: null,
+                    destMove: null,
+                  });
+                }}
+              >
+                重新選擇
+              </button>
+              {altMoves.length > 1 && (
+                <button
+                  type="button"
+                  className="wg-btn-secondary"
+                  onClick={() => {
+                    soundEngine.play('click');
+                    const curIdx = altMoves.findIndex((m) =>
+                      edgeEquals(m.brokenWall, pendingBreakMove.brokenWall)
+                    );
+                    const nextAlt = altMoves[(curIdx + 1) % altMoves.length];
+                    setTurnUi({
+                      key: turnKey,
+                      selectedPieceId,
+                      pendingBreakMove: nextAlt,
+                      destMove: null,
+                    });
+                  }}
+                >
+                  切換破牆路徑
+                </button>
+              )}
+              <button
+                type="button"
+                className="wg-btn-primary"
+                onClick={() => {
+                  soundEngine.play('boom');
+                  setTurnUi({
+                    key: turnKey,
+                    selectedPieceId,
+                    pendingBreakMove: null,
+                    destMove: pendingBreakMove,
+                  });
+                }}
+              >
+                破牆移動
+              </button>
+            </div>
+          );
+        })()}
 
         {isMyPlayTurn && destMove && (
           <div className="wg-confirm-row">

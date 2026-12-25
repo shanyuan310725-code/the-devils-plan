@@ -21,7 +21,8 @@ export interface GomokuWinningLine {
 
 export interface PointGomokuState {
   round: number;
-  maxRounds: number;
+  rematchCount: number;
+  pendingRematch: boolean;
   size: number;
   subPhase: PointGomokuSubPhase;
   phaseStartedAt: number;
@@ -41,7 +42,6 @@ export interface PointGomokuState {
 }
 
 const BOARD_SIZE = 19;
-const MAX_ROUNDS = 40;
 const BASE_ROUND_POINTS = 10;
 const SELECT_MS = 90_000;
 const BID_MS = 90_000;
@@ -390,30 +390,51 @@ function buildRankings(state: PointGomokuState, players: PlayerProfile[]): GameR
     lineCounts[line.playerId] = (lineCounts[line.playerId] ?? 0) + 1;
   }
 
-  const sorted = [...players].sort((a, b) => {
-    const diffLines = (lineCounts[b.id] ?? 0) - (lineCounts[a.id] ?? 0);
-    if (diffLines !== 0) return diffLines;
-    return (state.stoneCounts[b.id] ?? 0) - (state.stoneCounts[a.id] ?? 0);
-  });
+  // Strictly rank by exact-5 count only (equal exact-5 count is a true tie, never broken by stone count!)
+  const sorted = [...players].sort(
+    (a, b) => (lineCounts[b.id] ?? 0) - (lineCounts[a.id] ?? 0)
+  );
 
+  let currentRank = 1;
   return sorted.map((p, idx) => {
     const lines = lineCounts[p.id] ?? 0;
     const stones = state.stoneCounts[p.id] ?? 0;
     const prev = idx > 0 ? sorted[idx - 1] : null;
-    const tiedWithPrev =
-      prev !== null &&
-      (lineCounts[prev.id] ?? 0) === lines &&
-      (state.stoneCounts[prev.id] ?? 0) === stones;
+    if (prev !== null && (lineCounts[prev.id] ?? 0) !== lines) {
+      currentRank = idx + 1;
+    }
     return {
       playerId: p.id,
-      rank: tiedWithPrev ? 1 : idx + 1,
-      rawScore: lines * 1000 + stones,
+      rank: currentRank,
+      rawScore: lines * 1000,
       note:
         lines > 0
-          ? `完成 ${lines} 條精準五連（棋子 ${stones} 顆）`
+          ? `完成 ${lines} 條精準五連`
           : `落子 ${stones} 顆`,
     };
   });
+}
+
+function resetBoardForRematch(state: PointGomokuState, now: number): void {
+  state.rematchCount += 1;
+  state.pendingRematch = false;
+  state.gameEnded = false;
+  state.round = 1;
+  state.board = Array(BOARD_SIZE * BOARD_SIZE).fill(null);
+  state.selectedCells = null;
+  state.bids = {};
+  state.lastPlacements = null;
+  state.winningLines = null;
+  state.chooserId = getNonChooserId(state);
+  for (const pid of state.seatIds) {
+    state.points[pid] = BASE_ROUND_POINTS;
+    state.carryover[pid] = 0;
+    state.stoneCounts[pid] = 0;
+  }
+  state.subPhase = 'SELECT';
+  state.phaseStartedAt = now;
+  state.phaseDurationMs = SELECT_MS;
+  state.phaseEndsAt = now + SELECT_MS;
 }
 
 function resolveBids(
@@ -464,30 +485,34 @@ function resolveBids(
     countBySeat[line.playerId] = (countBySeat[line.playerId] ?? 0) + 1;
   }
 
-  const hasExactFive = exactFives.length > 0;
+  const [p0, p1] = state.seatIds;
+  const c0 = countBySeat[p0] ?? 0;
+  const c1 = p1 ? (countBySeat[p1] ?? 0) : 0;
+  const hasDecisiveWinner = exactFives.length > 0 && c0 !== c1;
+  const isEqualFiveDraw = exactFives.length > 0 && c0 === c1;
   const noLineLeft = !hasAnyValidThreeLine(state.board);
-  state.gameEnded = hasExactFive || noLineLeft || state.round >= state.maxRounds;
+
+  state.gameEnded = hasDecisiveWinner;
+  state.pendingRematch = !hasDecisiveWinner && (isEqualFiveDraw || noLineLeft);
 
   state.subPhase = 'REVEAL';
   state.phaseStartedAt = now;
   state.phaseDurationMs = REVEAL_MS;
   state.phaseEndsAt = now + REVEAL_MS;
 
-  if (hasExactFive) {
-    const [p0, p1] = state.seatIds;
-    const c0 = countBySeat[p0] ?? 0;
-    const c1 = p1 ? (countBySeat[p1] ?? 0) : 0;
+  if (hasDecisiveWinner) {
     if (c0 > c1) {
       return `${getPlayerName(players, p0)} 達成精準五連（${c0} 條），鎖定勝利。`;
     }
-    if (p1 && c1 > c0) {
-      return `${getPlayerName(players, p1)} 達成精準五連（${c1} 條），鎖定勝利。`;
-    }
-    return `雙方同時完成相同數量的精準五連（各 ${c0} 條），對局結束。`;
+    return `${getPlayerName(players, p1)} 達成精準五連（${c1} 條），鎖定勝利。`;
   }
 
-  if (noLineLeft || state.round >= state.maxRounds) {
-    return '棋盤已無可選的三連空位或達上限回合數，對局結束。';
+  if (isEqualFiveDraw) {
+    return `雙方同時完成相同數量的精準五連（各 ${c0} 條）平手，將於空棋盤重賽直到分出勝負。`;
+  }
+
+  if (noLineLeft) {
+    return '棋盤已無可選的三連空位形成平手，將於空棋盤重賽直到分出勝負。';
   }
 
   return `第 ${state.round} 回合點數競標結算完成，3 處棋位歸屬已公開。`;
@@ -515,7 +540,8 @@ export const pointGomokuCartridge: ServerGameCartridge<PointGomokuState> = {
     return {
       state: {
         round: 1,
-        maxRounds: MAX_ROUNDS,
+        rematchCount: 0,
+        pendingRematch: false,
         size: BOARD_SIZE,
         subPhase: 'SELECT',
         phaseStartedAt: now,
@@ -654,12 +680,12 @@ export const pointGomokuCartridge: ServerGameCartridge<PointGomokuState> = {
       const oppId = getNonChooserId(state);
       const autoLine = pickSmartThreeLine(state.board, state.chooserId, oppId);
       if (!autoLine) {
+        resetBoardForRematch(state, now);
         return {
           state,
-          finished: true,
-          nextAlarmAt: null,
-          rankings: buildRankings(state, players),
-          announcement: '棋盤已無可選的三連空位，對局結束。',
+          finished: false,
+          nextAlarmAt: state.phaseEndsAt,
+          announcement: `棋盤已無可選的三連空位形成平手，開始第 ${state.rematchCount} 次加賽，由 ${getPlayerName(players, state.chooserId)} 先手選點。`,
         };
       }
       state.selectedCells = autoLine;
@@ -689,6 +715,16 @@ export const pointGomokuCartridge: ServerGameCartridge<PointGomokuState> = {
         nextAlarmAt: null,
         rankings: buildRankings(state, players),
         announcement: '點數五子棋對局結束，以下為最終勝負結果。',
+      };
+    }
+
+    if (state.pendingRematch) {
+      resetBoardForRematch(state, now);
+      return {
+        state,
+        finished: false,
+        nextAlarmAt: state.phaseEndsAt,
+        announcement: `雙方平手，已清空棋盤進入第 ${state.rematchCount} 次加賽，由 ${getPlayerName(players, state.chooserId)} 先手選點。`,
       };
     }
 

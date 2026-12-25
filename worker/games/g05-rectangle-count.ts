@@ -51,7 +51,15 @@ function randomSeedCode(): string {
   return out;
 }
 
-function findMatchingRects(
+/**
+ * Counts all axis-aligned sub-rectangles whose cell sum equals `targetSum`.
+ * Matches devilsplan.jaehan.blog rules:
+ * - `null` = hole (no cell exists): any rectangle covering a hole is INVALID.
+ * - `0` = blank cell (visible empty tile): allowed inside rectangles, contributes 0.
+ * - `> 0` = number cell: contributes its face value.
+ * - 1x1 tiles and squares are valid rectangles.
+ */
+export function findMatchingRects(
   grid: Array<Array<number | null>>,
   targetSum: number
 ): RectCoords[] {
@@ -63,17 +71,19 @@ function findMatchingRects(
       for (let c1 = 0; c1 < cols; c1++) {
         for (let c2 = c1; c2 < cols; c2++) {
           let sum = 0;
-          let hasNumber = false;
+          let hasHole = false;
           for (let r = r1; r <= r2; r++) {
             for (let c = c1; c <= c2; c++) {
               const v = grid[r][c];
-              if (v !== null) {
-                sum += v;
-                hasNumber = true;
+              if (v === null) {
+                hasHole = true;
+                break;
               }
+              sum += v;
             }
+            if (hasHole) break;
           }
-          if (hasNumber && sum === targetSum) {
+          if (!hasHole && sum === targetSum) {
             rects.push({ r1, c1, r2, c2 });
           }
         }
@@ -83,7 +93,7 @@ function findMatchingRects(
   return rects;
 }
 
-function generateRectanglePuzzle(round: number): {
+export function generateRectanglePuzzle(round: number): {
   rows: number;
   cols: number;
   seedCode: string;
@@ -96,60 +106,74 @@ function generateRectanglePuzzle(round: number): {
   const cols = round === 1 ? 5 : 6;
   const targetChoices =
     round === 1 ? [6, 7, 8, 9, 10] : round === 2 ? [8, 9, 10, 11, 12] : [9, 10, 11, 12, 14];
-  const shapeMode = Math.floor(Math.random() * 4);
 
-  for (let attempt = 0; attempt < 45; attempt++) {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const shapeMode = attempt < 40 ? attempt % 4 : 3;
     const targetSum = targetChoices[Math.floor(Math.random() * targetChoices.length)];
+    // `null` = hole (forbidden), `0` = visible blank tile (allowed), `1..6` = number
     const grid: Array<Array<number | null>> = Array.from({ length: rows }, () =>
       Array.from({ length: cols }, () => null)
     );
 
-    if (shapeMode === 0 && attempt < 15) {
-      // Iconic staircase silhouette (like devilsplan.jaehan.blog mobile ref!)
+    if (shapeMode === 0) {
+      // Staircase silhouette with `null` holes outside the stairs; uses every row & col
       const flipC = Math.random() < 0.5;
-      const uniformRoll = Math.random() < 0.35;
-      const baseNum = 2;
+      const uniformRoll = Math.random() < 0.3;
+      const colSlack = Math.max(0, cols - rows);
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          const active = flipC ? r + c >= rows - 1 : r >= c;
+          const active = flipC ? r + c >= rows - 1 : c <= r + colSlack;
           if (active) {
-            grid[r][c] = uniformRoll ? baseNum : 1 + Math.floor(Math.random() * 5);
+            if (uniformRoll) {
+              grid[r][c] = 2;
+            } else {
+              grid[r][c] = Math.random() < 0.14 ? 0 : 1 + Math.floor(Math.random() * 5);
+            }
           }
         }
       }
-    } else if (shapeMode === 1 && attempt < 25) {
-      // Architectural diamond / cross cluster with open corners
+    } else if (shapeMode === 1) {
+      // Architectural diamond / cross cluster with open `null` corners and visible blank cells inside
       const cr = (rows - 1) / 2;
       const cc = (cols - 1) / 2;
+      const maxDist = (rows + cols) * 0.38;
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const dist = Math.abs(r - cr) + Math.abs(c - cc);
-          if (dist <= (rows + cols) * 0.36 && Math.random() < 0.86) {
-            grid[r][c] = 1 + Math.floor(Math.random() * 6);
+          if (dist <= maxDist) {
+            grid[r][c] = Math.random() < 0.18 ? 0 : 1 + Math.floor(Math.random() * 6);
           }
         }
       }
-    } else if (shapeMode === 2 && attempt < 35) {
-      // Sculpted frame with hollow center void
+    } else if (shapeMode === 2) {
+      // Sculpted rectangular frame with a clean hollow `null` center void
+      const voidR1 = Math.floor(rows / 2) - (rows >= 6 ? 1 : 0);
+      const voidR2 = Math.floor(rows / 2);
+      const voidC1 = Math.floor(cols / 2) - (cols >= 6 ? 1 : 0);
+      const voidC2 = Math.floor(cols / 2);
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          const isCenterVoid =
-            r >= 1 && r <= rows - 2 && c >= 1 && c <= cols - 2 && Math.random() < 0.65;
-          if (!isCenterVoid && Math.random() < 0.84) {
-            grid[r][c] = 1 + Math.floor(Math.random() * 5);
+          const isCenterVoid = r >= voidR1 && r <= voidR2 && c >= voidC1 && c <= voidC2;
+          if (!isCenterVoid) {
+            grid[r][c] = Math.random() < 0.16 ? 0 : 1 + Math.floor(Math.random() * 5);
           }
         }
       }
     } else {
-      // Classic scattered numeric island matrix
+      // Full rectangular board (zero holes) with visible blank cells (`0`) & numbers (`1..6`)
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          if (Math.random() < 0.64) {
-            grid[r][c] = 1 + Math.floor(Math.random() * 6);
-          }
+          grid[r][c] = Math.random() < 0.3 ? 0 : 1 + Math.floor(Math.random() * 6);
         }
       }
     }
+
+    // Guarantee every outer row & column has at least one visible cell (no invisible empty strips)
+    const rowHasCell = grid.every((row) => row.some((v) => v !== null));
+    const colHasCell = Array.from({ length: cols }, (_, c) =>
+      grid.some((row) => row[c] !== null)
+    ).every(Boolean);
+    if (!rowHasCell || !colHasCell) continue;
 
     const rects = findMatchingRects(grid, targetSum);
     if (rects.length >= 4 && rects.length <= 22) {
@@ -165,7 +189,7 @@ function generateRectanglePuzzle(round: number): {
     }
   }
 
-  // Deterministic sculpted fallback
+  // Deterministic sculpted fallback: 5x5 staircase with `null` holes, exactAnswer = 9
   const fallbackGrid: Array<Array<number | null>> = [
     [null, null, null, null, 2],
     [null, null, null, null, 2],
@@ -295,6 +319,11 @@ export const rectangleCountCartridge: ServerGameCartridge<RectangleCountState> =
     }
 
     if (type === 'ANSWER') {
+      const guess = Math.floor(Number(action.guess));
+      if (!Number.isFinite(guess) || guess < 0 || guess > 999) {
+        return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+      }
+
       // Allow direct answer if player is current buzzer OR if OPEN and not yet eliminated
       if (state.subPhase === 'OPEN') {
         if (state.wrongIds.includes(playerId)) {
@@ -307,11 +336,6 @@ export const rectangleCountCartridge: ServerGameCartridge<RectangleCountState> =
           return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
         }
       } else {
-        return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
-      }
-
-      const guess = Math.floor(Number(action.guess));
-      if (!Number.isFinite(guess) || guess < 0 || guess > 999) {
         return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
       }
 

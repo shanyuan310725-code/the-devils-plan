@@ -1726,10 +1726,10 @@ button:disabled {
   background: #c4b5fd;
 }
 [data-colorblind='true'] .sc-card[data-color='yellow'] .sc-card-ink {
-  background: #fde047;
+  background: #fb923c;
 }
 [data-colorblind='true'] .sc-card[data-color='lime'] .sc-card-ink {
-  background: #fdba74;
+  background: #2dd4bf;
 }
 
 .sc-card-orn {
@@ -11308,6 +11308,14 @@ button:disabled {
   border-radius: 12px;
 }
 
+.rc-cell-blank {
+  background: linear-gradient(180deg, rgba(244, 241, 250, 0.88) 0%, rgba(226, 222, 236, 0.85) 100%);
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.28),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.1),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+
 .rc-cell-empty {
   background: transparent;
   border: none;
@@ -11338,9 +11346,31 @@ button:disabled {
 .rc-mark-preview {
   position: absolute;
   border-radius: 12px;
-  border: 3px dashed #c4b5fd;
-  background: rgba(147, 102, 255, 0.26);
+  border: 2.5px dashed rgba(196, 181, 253, 0.9);
+  background: rgba(147, 102, 255, 0.22);
   box-sizing: border-box;
+}
+
+.rc-mark-preview[data-invalid='true'] {
+  border-color: rgba(248, 113, 113, 0.95);
+  background: rgba(239, 68, 68, 0.24);
+}
+
+.rc-hole-pill {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  pointer-events: none;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(24, 14, 20, 0.92);
+  border: 1px solid rgba(248, 113, 113, 0.7);
+  color: #fecaca;
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .rc-solution-rect {

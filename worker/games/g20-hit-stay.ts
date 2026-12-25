@@ -29,7 +29,7 @@ export interface HitStayShowdownEntry {
 
 export interface HitStayState {
   round: number;
-  maxRounds: number;
+  maxRounds: number | null; // null = unlimited survival (ante scales +1 every 10 rounds)
   ante: number;
   limitNumber: number;
   deck: number[];
@@ -59,7 +59,6 @@ export interface HitStayState {
 }
 
 const STARTING_CHIPS = 30;
-const MAX_ROUNDS = 10;
 const ROLL_DICE_MS = 4200;
 const REVEAL_MS = 20000;
 const TURN_MS = 20000;
@@ -154,11 +153,12 @@ function appendLog(state: HitStayState, entry: string): void {
 function enterBetPhase(
   state: HitStayState,
   phase: 'BET_1' | 'BET_2',
+  players: PlayerProfile[],
   now: number
 ): void {
   const contenders = getNonFoldedIds(state);
   if (contenders.length <= 1) {
-    resolveShowdown(state, [], now);
+    resolveShowdown(state, players, now);
     return;
   }
 
@@ -171,15 +171,32 @@ function enterBetPhase(
   state.actedInBetRound = [];
   state.maxBetCap = computeMaxBetCap(state);
 
+  // If betting cap is 0 (at least one contender is already all-in with 0 chips), skip straight to next stage
+  const bettableContenders = contenders.filter((id) => (state.chips[id] ?? 0) > 0);
+  if (state.maxBetCap <= 0 || bettableContenders.length <= 1) {
+    appendLog(
+      state,
+      phase === 'BET_1'
+        ? '有玩家已全下，跳過第一次下注直接進入拿牌階段。'
+        : '有玩家已全下，跳過第二次下注直接進入攤牌結算。'
+    );
+    if (phase === 'BET_1') {
+      enterHitStayPhase(state, players, now);
+    } else {
+      resolveShowdown(state, players, now);
+    }
+    return;
+  }
+
   const firstActor = findNextClockwiseFrom(
     state.seatIds,
     state.firstPlayerIndex,
-    (id) => contenders.includes(id),
+    (id) => bettableContenders.includes(id),
     true
   );
 
   if (!firstActor) {
-    resolveShowdown(state, [], now);
+    resolveShowdown(state, players, now);
     return;
   }
 
@@ -194,10 +211,14 @@ function enterBetPhase(
   );
 }
 
-function enterHitStayPhase(state: HitStayState, now: number): void {
+function enterHitStayPhase(
+  state: HitStayState,
+  players: PlayerProfile[],
+  now: number
+): void {
   const eligible = getHitEligibleIds(state);
   if (eligible.length === 0 || state.deck.length === 0) {
-    enterBetPhase(state, 'BET_2', now);
+    enterBetPhase(state, 'BET_2', players, now);
     return;
   }
 
@@ -208,9 +229,8 @@ function enterHitStayPhase(state: HitStayState, now: number): void {
     (id) => eligible.includes(id),
     true
   );
-
   if (!firstActor) {
-    enterBetPhase(state, 'BET_2', now);
+    enterBetPhase(state, 'BET_2', players, now);
     return;
   }
 
@@ -375,14 +395,15 @@ function advanceBetTurn(state: HitStayState, players: PlayerProfile[], now: numb
   state.maxBetCap = computeMaxBetCap(state);
 
   const allSettled = contenders.every((id) => {
-    const acted = state.actedInBetRound.includes(id);
-    const matched = (state.bets[id] ?? 0) >= state.currentBet || (state.chips[id] ?? 0) <= 0;
+    const noChips = (state.chips[id] ?? 0) <= 0;
+    const acted = state.actedInBetRound.includes(id) || noChips;
+    const matched = (state.bets[id] ?? 0) >= state.currentBet || noChips;
     return acted && matched;
   });
 
   if (allSettled) {
     if (state.subPhase === 'BET_1') {
-      enterHitStayPhase(state, now);
+      enterHitStayPhase(state, players, now);
     } else {
       resolveShowdown(state, players, now);
     }
@@ -393,13 +414,13 @@ function advanceBetTurn(state: HitStayState, players: PlayerProfile[], now: numb
   const nextActor = findNextClockwiseFrom(
     state.seatIds,
     currentIdx >= 0 ? currentIdx : state.firstPlayerIndex,
-    (id) => contenders.includes(id),
+    (id) => contenders.includes(id) && (state.chips[id] ?? 0) > 0,
     false
   );
 
   if (!nextActor) {
     if (state.subPhase === 'BET_1') {
-      enterHitStayPhase(state, now);
+      enterHitStayPhase(state, players, now);
     } else {
       resolveShowdown(state, players, now);
     }
@@ -411,10 +432,10 @@ function advanceBetTurn(state: HitStayState, players: PlayerProfile[], now: numb
   state.phaseEndsAt = now + TURN_MS;
 }
 
-function advanceHitStayTurn(state: HitStayState, now: number): void {
+function advanceHitStayTurn(state: HitStayState, players: PlayerProfile[], now: number): void {
   const eligible = getHitEligibleIds(state);
   if (eligible.length === 0 || state.deck.length === 0) {
-    enterBetPhase(state, 'BET_2', now);
+    enterBetPhase(state, 'BET_2', players, now);
     return;
   }
 
@@ -427,7 +448,7 @@ function advanceHitStayTurn(state: HitStayState, now: number): void {
   );
 
   if (!nextActor) {
-    enterBetPhase(state, 'BET_2', now);
+    enterBetPhase(state, 'BET_2', players, now);
     return;
   }
 
@@ -455,7 +476,7 @@ function buildRankings(state: HitStayState, players: PlayerProfile[]): GameRankE
       rank: idx + 1,
       rawScore: isAlive ? 100 + chips * 4 : Math.max(0, elimIdx * 10),
       note: isAlive
-        ? `存活結算（持有 ${chips} 枚籌碼）`
+        ? `最終存活（持有 ${chips} 枚籌碼）`
         : `第 ${elimIdx + 1} 位淘汰`,
     };
   });
@@ -484,7 +505,7 @@ function applyRevealCard(
   appendLog(state, `${playerName(players, playerId)} 公開手牌 ${revealed}。`);
 
   if (alive.every((id) => state.revealedPickIds.includes(id))) {
-    enterBetPhase(state, 'BET_1', now);
+    enterBetPhase(state, 'BET_1', players, now);
   }
 }
 
@@ -501,7 +522,7 @@ export const hitStayCartridge: ServerGameCartridge<HitStayState> = {
     const drawPouch = createDrawPouch(seatIds, now);
     const state: HitStayState = {
       round: 1,
-      maxRounds: MAX_ROUNDS,
+      maxRounds: null,
       ante: 1,
       limitNumber: 8,
       deck: [],
@@ -675,7 +696,7 @@ export const hitStayCartridge: ServerGameCartridge<HitStayState> = {
         appendLog(state, `${name} 選擇停牌。`);
       }
 
-      advanceHitStayTurn(state, now);
+      advanceHitStayTurn(state, players, now);
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
 
@@ -831,7 +852,7 @@ export const hitStayCartridge: ServerGameCartridge<HitStayState> = {
         }
       }
       if (state.subPhase === 'REVEAL_ONE') {
-        enterBetPhase(state, 'BET_1', now);
+        enterBetPhase(state, 'BET_1', players, now);
       }
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
@@ -840,7 +861,7 @@ export const hitStayCartridge: ServerGameCartridge<HitStayState> = {
       const activeId = state.activePlayerId;
       if (!activeId) {
         if (state.subPhase === 'BET_1') {
-          enterHitStayPhase(state, now);
+          enterHitStayPhase(state, players, now);
         } else {
           resolveShowdown(state, players, now);
         }
@@ -857,16 +878,16 @@ export const hitStayCartridge: ServerGameCartridge<HitStayState> = {
     if (state.subPhase === 'HIT_STAY') {
       const activeId = state.activePlayerId;
       if (!activeId) {
-        enterBetPhase(state, 'BET_2', now);
+        enterBetPhase(state, 'BET_2', players, now);
         return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
       }
       appendLog(state, `${playerName(players, activeId)} 決定逾時，系統代為停牌。`);
       return this.onAction(state, activeId, { type: 'HIT_OR_STAY', choice: 'stay' }, players, now);
     }
 
-    // SHOWDOWN expired
+    // SHOWDOWN expired — no round cap; play until elimination leaves <= 1 survivor
     const alive = getAliveIds(state);
-    if (alive.length <= 1 || state.round >= state.maxRounds) {
+    if (alive.length <= 1) {
       return {
         state,
         finished: true,

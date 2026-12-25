@@ -207,25 +207,35 @@ function executePlacement(
 }
 
 function buildRankings(state: Heavy13State, players: PlayerProfile[]): GameRankEntry[] {
-  return [...players]
-    .sort((a, b) => {
-      const pa = state.penalties[a.id] ?? 0;
-      const pb = state.penalties[b.id] ?? 0;
-      if (pa !== pb) return pa - pb; // Lower penalty wins!
-      const seqA = state.lastPenalizedSeq[a.id] ?? 0;
-      const seqB = state.lastPenalizedSeq[b.id] ?? 0;
-      if (seqA !== seqB) return seqA - seqB; // More recently penalized ranks lower!
-      return 0;
-    })
-    .map((p, idx) => {
-      const pen = state.penalties[p.id] ?? 0;
-      return {
-        playerId: p.id,
-        rank: idx + 1,
-        rawScore: Math.max(10, 200 - pen * 22),
-        note: pen > 0 ? `罰分 -${pen}` : '罰分 0',
-      };
-    });
+  const sorted = [...players].sort((a, b) => {
+    const pa = state.penalties[a.id] ?? 0;
+    const pb = state.penalties[b.id] ?? 0;
+    if (pa !== pb) return pa - pb; // Lower penalty wins!
+    const seqA = state.lastPenalizedSeq[a.id] ?? 0;
+    const seqB = state.lastPenalizedSeq[b.id] ?? 0;
+    if (seqA !== seqB) return seqA - seqB; // More recently penalized ranks lower!
+    return 0;
+  });
+
+  let currentRank = 1;
+  return sorted.map((p, idx) => {
+    const pen = state.penalties[p.id] ?? 0;
+    const seq = state.lastPenalizedSeq[p.id] ?? 0;
+    const prev = idx > 0 ? sorted[idx - 1] : null;
+    if (prev) {
+      const prevPen = state.penalties[prev.id] ?? 0;
+      const prevSeq = state.lastPenalizedSeq[prev.id] ?? 0;
+      if (prevPen !== pen || prevSeq !== seq) {
+        currentRank = idx + 1;
+      }
+    }
+    return {
+      playerId: p.id,
+      rank: currentRank,
+      rawScore: Math.max(0, 500 - pen * 20),
+      note: pen > 0 ? `罰分 -${pen}` : '罰分 0',
+    };
+  });
 }
 
 export const heavy13Cartridge: ServerGameCartridge<Heavy13State> = {
@@ -279,6 +289,9 @@ export const heavy13Cartridge: ServerGameCartridge<Heavy13State> = {
 
   onAction(state, playerId, action, players, now) {
     if (state.subPhase === 'SUBMIT') {
+      if (state.submissions[playerId]) {
+        return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+      }
       const rock = Number(action.rock);
       const chip = action.chip as ChipColor;
       if (

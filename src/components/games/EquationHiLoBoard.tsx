@@ -753,7 +753,9 @@ const EquationHiLoInner: React.FC<{
   };
 
   // Equation builder helpers
-  const editingLow = currentEq.choice === 'swing' && currentEq.swingTab === 'low';
+  const editingLow =
+    currentEq.choice === 'low' ||
+    (currentEq.choice === 'swing' && currentEq.swingTab === 'low');
   const activeDraft = editingLow ? currentEq.low : currentEq.high;
 
   const updateActiveDraft = (updater: (d: EqDraft) => EqDraft) => {
@@ -857,7 +859,7 @@ const EquationHiLoInner: React.FC<{
     onAction({
       type: 'SUBMIT_EQ',
       choice: currentEq.choice,
-      eq1: buildPayload(currentEq.high),
+      eq1: buildPayload(currentEq.choice === 'low' ? currentEq.low : currentEq.high),
       eq2: currentEq.choice === 'swing' ? buildPayload(currentEq.low) : undefined,
     });
   };

@@ -25,6 +25,7 @@ export interface CubeCountState {
   lastGuess: Record<string, number>;
   wrongCount: Record<string, number>;
   scores: Record<string, number>;
+  cumulativeElapsedMs: Record<string, number>;
   suddenDeathTriggered: boolean;
 }
 
@@ -32,6 +33,18 @@ const PLAY_DURATION_MS = 120_000;
 const SUDDEN_DEATH_MS = 20_000;
 const WRONG_LOCK_MS = 20_000;
 const REVEAL_DURATION_MS = 5_500;
+
+const CUBE_VISIBILITY_ELEV_DEG = 40;
+const CUBE_VISIBILITY_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [1, 1],
+  [1, -1],
+  [-1, 1],
+  [-1, -1],
+];
 
 function randomSeedCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -42,7 +55,66 @@ function randomSeedCode(): string {
   return out;
 }
 
-function generateSculptedVoxelPuzzle(round: number): {
+/**
+ * Exact 8-direction ray visibility gate matching devilsplan.jaehan.blog (40-degree orbit).
+ * Guarantees every equal-height connected plateau has at least one cell whose top face
+ * is unobstructed from at least one compass ray at `elevationDeg`.
+ */
+export function isAllCubePlateausVisible(
+  heights: number[][],
+  elevationDeg = CUBE_VISIBILITY_ELEV_DEG
+): boolean {
+  const n = heights.length;
+  const tanElev = Math.tan((elevationDeg * Math.PI) / 180);
+
+  const isCellVisible = (r: number, c: number): boolean =>
+    CUBE_VISIBILITY_DIRS.some(([dr, dc]) => {
+      const stepDist = Math.hypot(dr, dc);
+      for (let s = 1; ; s++) {
+        const nr = r + dr * s;
+        const nc = c + dc * s;
+        if (nr < 0 || nc < 0 || nr >= n || nc >= n) return true;
+        if (heights[nr][nc] - heights[r][c] > (s - 1) * stepDist * tanElev) {
+          return false;
+        }
+      }
+    });
+
+  const seen: boolean[][] = Array.from({ length: n }, () => Array.from({ length: n }, () => false));
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (seen[r][c]) continue;
+      let plateauVisible = false;
+      const stack: Array<[number, number]> = [[r, c]];
+      seen[r][c] = true;
+      while (stack.length > 0) {
+        const [cr, cc] = stack.pop()!;
+        if (!plateauVisible && isCellVisible(cr, cc)) {
+          plateauVisible = true;
+        }
+        for (let d = 0; d < 4; d++) {
+          const nr = cr + CUBE_VISIBILITY_DIRS[d][0];
+          const nc = cc + CUBE_VISIBILITY_DIRS[d][1];
+          if (
+            nr >= 0 &&
+            nc >= 0 &&
+            nr < n &&
+            nc < n &&
+            !seen[nr][nc] &&
+            heights[nr][nc] === heights[cr][cc]
+          ) {
+            seen[nr][nc] = true;
+            stack.push([nr, nc]);
+          }
+        }
+      }
+      if (!plateauVisible) return false;
+    }
+  }
+  return true;
+}
+
+export function generateSculptedVoxelPuzzle(round: number): {
   gridSize: number;
   maxHeight: number;
   seedCode: string;
@@ -51,100 +123,126 @@ function generateSculptedVoxelPuzzle(round: number): {
 } {
   const gridSize = round === 1 ? 5 : round === 2 ? 6 : 7;
   const maxHeight = round === 1 ? 4 : round === 2 ? 5 : 6;
-  const heights: number[][] = Array.from({ length: gridSize }, () =>
-    Array.from({ length: gridSize }, () => 1)
-  );
-
-  const template = Math.floor(Math.random() * 4);
   const center = (gridSize - 1) / 2;
 
-  if (template === 0) {
-    // Stepped Courtyard Monolith (like devilsplan.jaehan.blog mobile ref)
-    const rimH = maxHeight;
-    const innerH = Math.max(1, maxHeight - 2);
-    const trenchRow = Math.floor(gridSize / 2) + 1;
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const heights: number[][] = Array.from({ length: gridSize }, () =>
+      Array.from({ length: gridSize }, () => 1)
+    );
+    const template = attempt < 40 ? Math.floor(Math.random() * 4) : (attempt % 3) + 1;
+
+    if (template === 0) {
+      // Stepped Courtyard Monolith — rim/inner delta bounded so courtyard stays visible at 40°
+      const rimH = maxHeight;
+      const maxDrop = Math.max(1, Math.min(2, Math.floor((gridSize - 2) * 0.42)));
+      const innerH = Math.max(1, rimH - maxDrop);
+      const trenchRow = Math.floor(gridSize / 2) + 1;
+      for (let r = 0; r < gridSize; r++) {
+        for (let c = 0; c < gridSize; c++) {
+          const isEdge = r === 0 || r === gridSize - 1 || c === 0 || c === gridSize - 1;
+          let h = isEdge ? rimH : innerH;
+          if (r === trenchRow && c > 0 && c < gridSize - 1) {
+            h = Math.max(1, rimH - 1);
+          }
+          if (Math.random() < 0.16) {
+            h = Math.max(innerH, Math.min(maxHeight, h + (Math.random() < 0.5 ? -1 : 1)));
+          }
+          heights[r][c] = h;
+        }
+      }
+      // Front notch opens a clear sightline into the courtyard
+      const notchCol = Math.floor(Math.random() * (gridSize - 2)) + 1;
+      heights[gridSize - 1][notchCol] = innerH;
+    } else if (template === 1) {
+      // Tiered Pyramid with Front Ridge
+      for (let r = 0; r < gridSize; r++) {
+        for (let c = 0; c < gridSize; c++) {
+          const dist = Math.max(Math.abs(r - center), Math.abs(c - center));
+          let h = Math.max(1, Math.round(maxHeight - dist));
+          if (r === gridSize - 2 && c >= 1 && c <= gridSize - 2) {
+            h = Math.max(h, 2);
+          }
+          if (Math.random() < 0.16 && h > 1) {
+            h = Math.max(1, h - 1);
+          }
+          heights[r][c] = Math.min(maxHeight, h);
+        }
+      }
+      const peakR = Math.floor(center);
+      const peakC = Math.floor(center);
+      heights[peakR][peakC] = maxHeight;
+    } else if (template === 2) {
+      // Dual-Tower Plaza with Carved Corner
+      for (let r = 0; r < gridSize; r++) {
+        for (let c = 0; c < gridSize; c++) {
+          let h = 1;
+          if (r <= 1 && c <= 1) h = maxHeight;
+          else if (r >= gridSize - 2 && c >= gridSize - 2) h = Math.max(2, maxHeight - 1);
+          else if (r === c || r + c === gridSize - 1)
+            h = Math.max(2, Math.floor(maxHeight * 0.65));
+          else if (Math.random() < 0.35)
+            h = Math.min(maxHeight - 1, 2 + Math.floor(Math.random() * 2));
+          heights[r][c] = h;
+        }
+      }
+      heights[0][gridSize - 1] = 0;
+      if (Math.random() < 0.6) heights[gridSize - 1][0] = 0;
+    } else {
+      // Twin Staircase Terraces
+      const flip = Math.random() < 0.5;
+      for (let r = 0; r < gridSize; r++) {
+        for (let c = 0; c < gridSize; c++) {
+          const idx = flip ? r : c;
+          const step = Math.max(
+            1,
+            Math.min(maxHeight, Math.ceil(((gridSize - idx) / gridSize) * maxHeight))
+          );
+          const mod = (r + c) % 3 === 0 && step > 1 && Math.random() < 0.4 ? -1 : 0;
+          heights[r][c] = Math.max(1, step + mod);
+        }
+      }
+      heights[gridSize - 1][gridSize - 1] = 0;
+      if (gridSize >= 6) heights[gridSize - 1][gridSize - 2] = 0;
+    }
+
+    if (!isAllCubePlateausVisible(heights, CUBE_VISIBILITY_ELEV_DEG)) continue;
+
+    let total = 0;
+    const distinctHeights = new Set<number>();
     for (let r = 0; r < gridSize; r++) {
       for (let c = 0; c < gridSize; c++) {
-        const isEdge = r === 0 || r === gridSize - 1 || c === 0 || c === gridSize - 1;
-        let h = isEdge ? rimH : innerH;
-        if (r === trenchRow && c > 0 && c < gridSize - 1) {
-          h = Math.max(1, rimH - 1);
-        }
-        if (Math.random() < 0.2) {
-          h = Math.max(1, Math.min(maxHeight, h + (Math.random() < 0.5 ? -1 : 1)));
-        }
-        heights[r][c] = h;
+        total += heights[r][c];
+        distinctHeights.add(heights[r][c]);
       }
     }
-    // Optional front notch for silhouette variety
-    const notchCol = Math.floor(Math.random() * (gridSize - 2)) + 1;
-    heights[gridSize - 1][notchCol] = Math.max(1, rimH - 2);
-  } else if (template === 1) {
-    // Tiered Pyramid with Front Ridge (like devilsplan.jaehan.blog desktop ref)
-    for (let r = 0; r < gridSize; r++) {
-      for (let c = 0; c < gridSize; c++) {
-        const dist = Math.max(Math.abs(r - center), Math.abs(c - center));
-        let h = Math.max(1, Math.round(maxHeight - dist));
-        if (r === gridSize - 2 && c >= 1 && c <= gridSize - 2) {
-          h = Math.max(h, 2);
-        }
-        if (Math.random() < 0.16 && h > 1) {
-          h = Math.max(1, h - 1);
-        }
-        heights[r][c] = Math.min(maxHeight, h);
-      }
-    }
-    // Crown peak
-    const peakR = Math.floor(center);
-    const peakC = Math.floor(center);
-    heights[peakR][peakC] = maxHeight;
-  } else if (template === 2) {
-    // Dual-Tower Plaza with Carved Corner
-    for (let r = 0; r < gridSize; r++) {
-      for (let c = 0; c < gridSize; c++) {
-        let h = 1;
-        if (r <= 1 && c <= 1) h = maxHeight;
-        else if (r >= gridSize - 2 && c >= gridSize - 2) h = Math.max(2, maxHeight - 1);
-        else if (r === c || r + c === gridSize - 1) h = Math.max(2, Math.floor(maxHeight * 0.65));
-        else if (Math.random() < 0.38) h = Math.min(maxHeight - 1, 2 + Math.floor(Math.random() * 2));
-        heights[r][c] = h;
-      }
-    }
-    // Carve 1-3 empty perimeter cells so base isn't always a full square
-    heights[0][gridSize - 1] = 0;
-    if (Math.random() < 0.6) heights[gridSize - 1][0] = 0;
-  } else {
-    // Twin Staircase Terraces
-    const flip = Math.random() < 0.5;
-    for (let r = 0; r < gridSize; r++) {
-      for (let c = 0; c < gridSize; c++) {
-        const idx = flip ? r : c;
-        const step = Math.max(
-          1,
-          Math.min(maxHeight, Math.ceil(((gridSize - idx) / gridSize) * maxHeight))
-        );
-        const mod = (r + c) % 3 === 0 && step > 1 && Math.random() < 0.4 ? -1 : 0;
-        heights[r][c] = Math.max(1, step + mod);
-      }
-    }
-    // Carve an asymmetric front corner step
-    heights[gridSize - 1][gridSize - 1] = 0;
-    if (gridSize >= 6) heights[gridSize - 1][gridSize - 2] = 0;
+    if (distinctHeights.size < 2) continue;
+
+    return {
+      gridSize,
+      maxHeight,
+      seedCode: randomSeedCode(),
+      heights,
+      targetCount: total,
+    };
   }
 
-  let total = 0;
+  // Deterministic 100%-visible stepped pyramid fallback
+  const fallbackHeights: number[][] = Array.from({ length: gridSize }, (_, r) =>
+    Array.from({ length: gridSize }, (_, c) => {
+      const dist = Math.max(Math.abs(r - center), Math.abs(c - center));
+      return Math.max(1, Math.min(maxHeight, Math.round(maxHeight - dist)));
+    })
+  );
+  let fallbackTotal = 0;
   for (let r = 0; r < gridSize; r++) {
-    for (let c = 0; c < gridSize; c++) {
-      total += heights[r][c];
-    }
+    for (let c = 0; c < gridSize; c++) fallbackTotal += fallbackHeights[r][c];
   }
-
   return {
     gridSize,
     maxHeight,
     seedCode: randomSeedCode(),
-    heights,
-    targetCount: total,
+    heights: fallbackHeights,
+    targetCount: fallbackTotal,
   };
 }
 
@@ -153,9 +251,9 @@ function buildRankings(state: CubeCountState, players: PlayerProfile[]): GameRan
     .sort((a, b) => {
       const sDiff = (state.scores[b.id] ?? 0) - (state.scores[a.id] ?? 0);
       if (sDiff !== 0) return sDiff;
-      const aTime = state.solvedAt[a.id] ?? Number.MAX_SAFE_INTEGER;
-      const bTime = state.solvedAt[b.id] ?? Number.MAX_SAFE_INTEGER;
-      return aTime - bTime;
+      const aCum = state.cumulativeElapsedMs[a.id] ?? Number.MAX_SAFE_INTEGER;
+      const bCum = state.cumulativeElapsedMs[b.id] ?? Number.MAX_SAFE_INTEGER;
+      return aCum - bCum;
     })
     .map((p, idx) => ({
       playerId: p.id,
@@ -171,7 +269,11 @@ export const cubeCountCartridge: ServerGameCartridge<CubeCountState> = {
   init({ players, now }) {
     const puzzle = generateSculptedVoxelPuzzle(1);
     const scores: Record<string, number> = {};
-    for (const p of players) scores[p.id] = 0;
+    const cumulativeElapsedMs: Record<string, number> = {};
+    for (const p of players) {
+      scores[p.id] = 0;
+      cumulativeElapsedMs[p.id] = 0;
+    }
     const endsAt = now + PLAY_DURATION_MS;
     return {
       state: {
@@ -187,6 +289,7 @@ export const cubeCountCartridge: ServerGameCartridge<CubeCountState> = {
         lastGuess: {},
         wrongCount: {},
         scores,
+        cumulativeElapsedMs,
         suddenDeathTriggered: false,
       },
       finished: false,
@@ -218,6 +321,8 @@ export const cubeCountCartridge: ServerGameCartridge<CubeCountState> = {
       state.solvedAt[playerId] = now;
       state.solvedOrder.push({ playerId, rank, elapsedMs, points: bonus });
       state.scores[playerId] = (state.scores[playerId] ?? 0) + bonus;
+      state.cumulativeElapsedMs[playerId] =
+        (state.cumulativeElapsedMs[playerId] ?? 0) + elapsedMs;
 
       let announcement: string | undefined;
       if (!state.suddenDeathTriggered) {
@@ -254,6 +359,7 @@ export const cubeCountCartridge: ServerGameCartridge<CubeCountState> = {
     if (elapsed < 5000) {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
+    let announcement: string | undefined;
     for (const bot of bots) {
       if (state.solvedAt[bot.id] || (state.lockedUntil[bot.id] ?? 0) > now) continue;
       // Gradual attempt curve so human players have time to orbit & count
@@ -262,10 +368,11 @@ export const cubeCountCartridge: ServerGameCartridge<CubeCountState> = {
         const accurate = Math.random() < 0.6;
         const delta = (Math.random() < 0.5 ? 1 : -1) * (1 + Math.floor(Math.random() * 3));
         const guess = accurate ? state.targetCount : Math.max(1, state.targetCount + delta);
-        this.onAction(state, bot.id, { guess }, allPlayers, now);
+        const res = this.onAction(state, bot.id, { guess }, allPlayers, now);
+        if (res.announcement) announcement = res.announcement;
       }
     }
-    return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    return { state, finished: false, nextAlarmAt: state.phaseEndsAt, announcement };
   },
 
   onAlarm(state, players, now) {

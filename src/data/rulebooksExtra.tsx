@@ -1738,12 +1738,12 @@ const HiLoFigure: React.FC<{ mode: HiLoMode }> = ({ mode }) => {
       return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '8px 10px', borderRadius: 8, background: '#202329', border: '1.5px solid #f5d061' }}>
-            <MiniCard top="金" main="9" {...METAL.gold} w={32} h={46} />
+            <MiniCard top="金" main="6" {...METAL.gold} w={32} h={46} />
+            <MiniCard main="×" {...METAL.op} w={24} h={38} />
+            <MiniCard top="銀" main="3" {...METAL.silver} w={32} h={46} />
             <MiniCard main="+" {...METAL.op} w={24} h={38} />
-            <MiniCard top="銀" main="8" {...METAL.silver} w={32} h={46} />
-            <MiniCard main="+" {...METAL.op} w={24} h={38} />
-            <MiniCard top="銅" main="6" {...METAL.bronze} w={32} h={46} />
-            <MiniCard main="÷" {...METAL.op} w={24} h={38} />
+            <MiniCard top="銅" main="4" {...METAL.bronze} w={32} h={46} />
+            <MiniCard main="-" {...METAL.op} w={24} h={38} />
             <MiniCard top="黑" main="2" {...METAL.black} w={32} h={46} />
           </div>
           <Pill bg="#f5d061" color="#14161b" border="#f5d061" mono>= 20（使用全部手牌）</Pill>
@@ -1894,11 +1894,11 @@ const HiLoFigure: React.FC<{ mode: HiLoMode }> = ({ mode }) => {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 12px', borderRadius: 7, background: '#202329', border: '1.5px solid #d6b46a' }}>
             <span style={{ fontSize: '0.72rem', fontWeight: 900, color: '#f5d061' }}>高算式</span>
-            <span className="font-mono" style={{ fontSize: '0.84rem', fontWeight: 900, color: '#efedf0' }}>9 + 8 + 6 ÷ 2 = 20</span>
+            <span className="font-mono" style={{ fontSize: '0.84rem', fontWeight: 900, color: '#efedf0' }}>6 × 3 + 4 - 2 = 20</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 12px', borderRadius: 7, background: '#202329', border: '1.5px solid #38bdf8' }}>
             <span style={{ fontSize: '0.72rem', fontWeight: 900, color: '#38bdf8' }}>低算式</span>
-            <span className="font-mono" style={{ fontSize: '0.84rem', fontWeight: 900, color: '#efedf0' }}>9 - 8 + 6 ÷ 2 - 3 = 1</span>
+            <span className="font-mono" style={{ fontSize: '0.84rem', fontWeight: 900, color: '#efedf0' }}>6 - 4 × 2 + 3 = 1</span>
           </div>
         </div>
       );
@@ -3048,24 +3048,24 @@ const GomokuBoardSvg: React.FC<{
       ))}
     {resolvedThree && (
       <>
-        <circle cx="64" cy="84" r="7.5" fill="#ef4444" stroke="#f5f3fa" strokeWidth="1.5" />
-        <circle cx="84" cy="84" r="7.5" fill="#38bdf8" stroke="#f5f3fa" strokeWidth="1.5" />
-        <circle cx="104" cy="84" r="7.5" fill="#ef4444" stroke="#f5f3fa" strokeWidth="1.5" />
+        <circle cx="64" cy="84" r="7.5" fill="#18181f" stroke="#d4d4d8" strokeWidth="1.5" />
+        <circle cx="84" cy="84" r="7.5" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.5" />
+        <circle cx="104" cy="84" r="7.5" fill="#18181f" stroke="#d4d4d8" strokeWidth="1.5" />
       </>
     )}
     {five ? (
       <>
         <line x1="44" y1="84" x2="124" y2="84" stroke="#f5d061" strokeWidth="4" strokeLinecap="round" />
         {[44, 64, 84, 104, 124].map((x) => (
-          <circle key={x} cx={x} cy={84} r="7.5" fill="#ef4444" stroke="#f5d061" strokeWidth="2" />
+          <circle key={x} cx={x} cy={84} r="7.5" fill="#18181f" stroke="#f5d061" strokeWidth="2" />
         ))}
       </>
     ) : (
       <>
-        <circle cx="64" cy="64" r="7" fill="#ef4444" />
-        <circle cx="84" cy="64" r="7" fill="#38bdf8" />
-        <circle cx="104" cy="104" r="7" fill="#ef4444" />
-        <circle cx="44" cy="104" r="7" fill="#38bdf8" />
+        <circle cx="64" cy="64" r="7" fill="#18181f" stroke="#a1a1aa" strokeWidth="1.2" />
+        <circle cx="84" cy="64" r="7" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.2" />
+        <circle cx="104" cy="104" r="7" fill="#18181f" stroke="#a1a1aa" strokeWidth="1.2" />
+        <circle cx="44" cy="104" r="7" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.2" />
       </>
     )}
   </svg>
@@ -3128,8 +3128,8 @@ const GomokuFigure: React.FC<{ mode: GomokuMode }> = ({ mode }) => {
       return (
         <div style={{ display: 'flex', gap: 16 }}>
           {[
-            { p: '紅方', c: '#ef4444' },
-            { p: '藍方', c: '#38bdf8' },
+            { p: '黑方', c: '#a1a1aa' },
+            { p: '白方', c: '#f8fafc' },
           ].map((x) => (
             <div key={x.p} style={{ padding: '10px 18px', borderRadius: 10, background: '#202329', border: `2px solid ${x.c}`, textAlign: 'center' }}>
               <div style={{ fontSize: '0.74rem', color: '#efedf0', fontWeight: 800 }}>{x.p}</div>
@@ -3209,9 +3209,9 @@ const GomokuFigure: React.FC<{ mode: GomokuMode }> = ({ mode }) => {
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
           <GomokuBoardSvg resolvedThree size={134} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: '0.72rem', fontWeight: 800 }}>
-            <Pill bg="#202329" border="#ef4444" color="#fecaca" mono>① 4＞2 → 紅子</Pill>
-            <Pill bg="#202329" border="#38bdf8" color="#bae6fd" mono>② 1＜3 → 藍子</Pill>
-            <Pill bg="#202329" border="#ef4444" color="#fecaca" mono>③ 5＞2 → 紅子</Pill>
+            <Pill bg="#202329" border="#a1a1aa" color="#efedf0" mono>① 4＞2 → 黑棋</Pill>
+            <Pill bg="#202329" border="#f8fafc" color="#f8fafc" mono>② 1＜3 → 白棋</Pill>
+            <Pill bg="#202329" border="#a1a1aa" color="#efedf0" mono>③ 5＞2 → 黑棋</Pill>
           </div>
         </div>
       );
@@ -3234,9 +3234,9 @@ const GomokuFigure: React.FC<{ mode: GomokuMode }> = ({ mode }) => {
       return (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Pill bg="#202329" border="#ef4444" color="#fecaca" mono>選擇者：3 點</Pill>
+            <Pill bg="#202329" border="#a1a1aa" color="#efedf0" mono>選擇者：3 點</Pill>
             <span style={{ color: '#f5d061', fontWeight: 900 }}>=</span>
-            <Pill bg="#202329" border="#38bdf8" color="#bae6fd" mono>非選擇者：3 點</Pill>
+            <Pill bg="#202329" border="#f8fafc" color="#f8fafc" mono>非選擇者：3 點</Pill>
           </div>
           <Pill bg="#f5d061" color="#14161b" border="#f5d061">同點數 → 歸「非選擇玩家」落子 ✓</Pill>
         </div>
@@ -3254,12 +3254,12 @@ const GomokuFigure: React.FC<{ mode: GomokuMode }> = ({ mode }) => {
       return (
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ padding: '10px 14px', borderRadius: 8, background: '#202329', border: '2px solid #f5d061', textAlign: 'center' }}>
-            <div style={{ fontSize: '0.72rem', color: '#f5d061', fontWeight: 900 }}>紅方 👑</div>
+            <div style={{ fontSize: '0.72rem', color: '#f5d061', fontWeight: 900 }}>黑方 👑</div>
             <div className="font-mono" style={{ fontSize: '1.05rem', fontWeight: 900, color: '#efedf0' }}>2 條五子</div>
           </div>
           <span style={{ color: '#f5d061', fontWeight: 900 }}>{'>'}</span>
           <div style={{ padding: '10px 14px', borderRadius: 8, background: '#202329', border: '1.5px solid #39374f', textAlign: 'center' }}>
-            <div style={{ fontSize: '0.72rem', color: '#b6b5bd' }}>藍方</div>
+            <div style={{ fontSize: '0.72rem', color: '#b6b5bd' }}>白方</div>
             <div className="font-mono" style={{ fontSize: '1.05rem', fontWeight: 900, color: '#efedf0' }}>1 條五子</div>
           </div>
         </div>
@@ -3271,7 +3271,7 @@ const GomokuFigure: React.FC<{ mode: GomokuMode }> = ({ mode }) => {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 12px', borderRadius: 8, background: '#202329', border: '1.5px solid #22c55e' }}>
             <div style={{ display: 'flex', gap: 5 }}>
               {[1, 2, 3, 4, 5].map((n) => (
-                <span key={n} style={{ width: 16, height: 16, borderRadius: '50%', background: '#ef4444', border: '1.5px solid #f5d061' }} />
+                <span key={n} style={{ width: 16, height: 16, borderRadius: '50%', background: '#18181f', border: '1.5px solid #f5d061' }} />
               ))}
             </div>
             <span style={{ fontSize: '0.76rem', color: '#bbf7d0', fontWeight: 900 }}>恰好 5 顆 ✓</span>
@@ -3279,7 +3279,7 @@ const GomokuFigure: React.FC<{ mode: GomokuMode }> = ({ mode }) => {
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 12px', borderRadius: 8, background: '#202329', border: '1.5px solid #ef4444' }}>
             <div style={{ display: 'flex', gap: 5 }}>
               {[1, 2, 3, 4, 5, 6].map((n) => (
-                <span key={n} style={{ width: 16, height: 16, borderRadius: '50%', background: '#ef4444', opacity: 0.65 }} />
+                <span key={n} style={{ width: 16, height: 16, borderRadius: '50%', background: '#18181f', border: '1.5px solid #71717a', opacity: 0.7 }} />
               ))}
             </div>
             <span style={{ fontSize: '0.76rem', color: '#fca5a5', fontWeight: 900 }}>6 顆長連 ✕</span>
@@ -3298,11 +3298,12 @@ const GomokuFigure: React.FC<{ mode: GomokuMode }> = ({ mode }) => {
                 <line x1={v} y1="23" x2={v} y2="83" stroke="#4b4a66" strokeWidth="1" />
               </g>
             ))}
-            <circle cx="43" cy="43" r="6.5" fill="#ef4444" />
-            <circle cx="63" cy="43" r="6.5" fill="#ef4444" />
-            <circle cx="43" cy="63" r="6.5" fill="#ef4444" />
-            <circle cx="43" cy="83" r="6.5" fill="#ef4444" />
-            <circle cx="23" cy="43" r="6.5" fill="none" stroke="#22c55e" strokeWidth="2" strokeDasharray="2 2" />
+            {/* Horizontal two: (2,1),(3,1) and Vertical two: (1,2),(1,3); dropping at (1,1) forms a true 3-3 fork */}
+            <circle cx="63" cy="43" r="6.5" fill="#18181f" stroke="#d4d4d8" strokeWidth="1.4" />
+            <circle cx="83" cy="43" r="6.5" fill="#18181f" stroke="#d4d4d8" strokeWidth="1.4" />
+            <circle cx="43" cy="63" r="6.5" fill="#18181f" stroke="#d4d4d8" strokeWidth="1.4" />
+            <circle cx="43" cy="83" r="6.5" fill="#18181f" stroke="#d4d4d8" strokeWidth="1.4" />
+            <circle cx="43" cy="43" r="6.5" fill="rgba(34,197,94,0.18)" stroke="#22c55e" strokeWidth="2" strokeDasharray="2 2" />
           </svg>
           <Pill bg="rgba(34,197,94,0.2)" border="#22c55e" color="#bbf7d0">無三三禁手 · 自由落子 ✓</Pill>
         </div>
@@ -3313,7 +3314,7 @@ const GomokuFigure: React.FC<{ mode: GomokuMode }> = ({ mode }) => {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <Pill bg="#202329" border="#9ca3af" color="#efedf0">五子數相同 / 棋盤已滿</Pill>
           <span style={{ color: '#f5d061', fontWeight: 900 }}>→</span>
-          <Pill bg="#39374f" border="#f5d061" color="#f5d061">平手</Pill>
+          <Pill bg="#39374f" border="#f5d061" color="#f5d061">平手 · 空棋盤重賽</Pill>
         </div>
       );
   }
@@ -3597,10 +3598,11 @@ const HitStayFigure: React.FC<{ mode: HitStayMode }> = ({ mode }) => {
       return (
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ display: 'flex', gap: 5 }}>
-            <MiniCard main="?" faceDown w={36} h={50} />
-            <MiniCard main="4" bg="#f5f3fa" fg="#14161b" w={36} h={50} />
+            <MiniCard main="?" faceDown w={32} h={46} />
+            <MiniCard main="?" faceDown w={32} h={46} />
+            <MiniCard main="4" bg="#f5f3fa" fg="#14161b" w={32} h={46} />
           </div>
-          <div style={{ padding: '10px 18px', borderRadius: 8, background: '#202329', border: '2px solid #38bdf8', color: '#bae6fd', fontWeight: 900 }}>
+          <div style={{ padding: '10px 16px', borderRadius: 8, background: '#202329', border: '2px solid #38bdf8', color: '#bae6fd', fontWeight: 900 }}>
             STAY · 不再加牌
           </div>
         </div>
@@ -3677,7 +3679,15 @@ const HitStayFigure: React.FC<{ mode: HitStayMode }> = ({ mode }) => {
       );
 
     case 'tie_split':
-      return <HiLoFigure mode="pot_split" />;
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+          <Pill bg="#202329" border="#f5d061" color="#f5d061" mono>總和＆牌數相同 / 全員爆牌 → 平分底池 12 枚</Pill>
+          <div style={{ display: 'flex', gap: 12 }}>
+            <Pill bg="#202329" border="#22c55e" color="#bbf7d0" mono>玩家 A +6（½）</Pill>
+            <Pill bg="#202329" border="#38bdf8" color="#bae6fd" mono>玩家 B +6（½）</Pill>
+          </div>
+        </div>
+      );
 
     case 'odd_remainder':
       return (
@@ -4900,7 +4910,7 @@ export const EXTRA_SITE_RULEBOOKS: Record<
     { figure: <GomokuFigure mode="multi_five" />, text: '若同時連成多條五子，五子數量較多的人獲勝。' },
     { figure: <GomokuFigure mode="exact_5_vs_6" />, text: '棋子剛好連成 5 顆才算五子，連得更長就不算五子。' },
     { figure: <GomokuFigure mode="no_forbidden" />, text: '沒有三三之類的禁手。' },
-    { figure: <GomokuFigure mode="draw" />, text: '若五子數量相同或已無處可下，則為平手。' },
+    { figure: <GomokuFigure mode="draw" />, text: '若五子數量相同或已無處可下，會在空棋盤上再戰直到分出勝負。' },
   ],
 
   // 16. HIT, STAY (28 verbatim pages, bars 01..06 on pages 11-21)

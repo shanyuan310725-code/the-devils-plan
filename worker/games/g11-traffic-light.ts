@@ -1,4 +1,8 @@
 import type { PlayerProfile } from '../../shared/types.ts';
+import {
+  normalizeEquationSymbols,
+  validateTrafficLightEquation,
+} from '../../shared/traffic-light-math.ts';
 import type { GameRankEntry, ServerGameCartridge } from './types.ts';
 
 export type LampColor = 'G' | 'Y' | 'R'; // Green / Yellow / Red
@@ -38,71 +42,18 @@ export const PRESET_EQUATIONS_7 = [
   '25-9=16',
   '8*2-7=9',
   '3^2-4=5',
-  '18/2=9+0'.slice(0, 7) === '18/2=9+' ? '24/3=16'.slice(0, 7) : '18/2=9',
-].filter((s) => s.length === 7 && s !== '24/3=16');
+  '8/2+5=9',
+  '6/2*3=9',
+  '9/3+4=7',
+  '3^2^0=3',
+];
 
 const SETUP_MS = 180_000;
 const GUESS_MS = 300_000;
 const REVEAL_MS = 6_500;
 
-function evalSide(expr: string): number | null {
-  if (!/^[0-9+\-*/^]+$/.test(expr)) return null;
-  if (/^[+\-*/^]|[+\-*/^]$/.test(expr)) return null;
-  if (/[+\-*/^]{2,}/.test(expr)) return null;
-
-  // Tokenize numbers & operators; disallow multi-digit leading zero like 08
-  const tokens = expr.match(/\d+|[+\-*/^]/g);
-  if (!tokens) return null;
-  for (const t of tokens) {
-    if (/^\d+$/.test(t) && t.length > 1 && t.startsWith('0')) return null;
-  }
-
-  // Pass 1: ^ (right-to-left / exponent)
-  const values: Array<number | string> = tokens.map((t) => (/^\d+$/.test(t) ? Number(t) : t));
-  for (let i = 0; i < values.length; i++) {
-    if (values[i] === '^') {
-      const base = Number(values[i - 1]);
-      const exp = Number(values[i + 1]);
-      if (!Number.isFinite(base) || !Number.isFinite(exp) || exp > 9) return null;
-      values.splice(i - 1, 3, Math.pow(base, exp));
-      i -= 1;
-    }
-  }
-  // Pass 2: * and /
-  for (let i = 0; i < values.length; i++) {
-    if (values[i] === '*' || values[i] === '/') {
-      const a = Number(values[i - 1]);
-      const b = Number(values[i + 1]);
-      if (values[i] === '/') {
-        if (b === 0) return null;
-        values.splice(i - 1, 3, a / b);
-      } else {
-        values.splice(i - 1, 3, a * b);
-      }
-      i -= 1;
-    }
-  }
-  // Pass 3: + and -
-  let acc = Number(values[0]);
-  for (let i = 1; i < values.length; i += 2) {
-    const op = values[i];
-    const b = Number(values[i + 1]);
-    acc = op === '+' ? acc + b : acc - b;
-  }
-  return Number.isFinite(acc) ? acc : null;
-}
-
 export function isValidEquation7(raw: string): boolean {
-  const normalized = raw.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
-  if (normalized.length !== 7) return false;
-  if (!/^[0-9]/.test(normalized)) return false;
-  if (!normalized.includes('=')) return false;
-  const parts = normalized.split('=');
-  if (parts.length < 2 || parts.some((p) => p.length === 0)) return false;
-  const vals = parts.map(evalSide);
-  if (vals.some((v) => v === null)) return false;
-  const first = vals[0] as number;
-  return vals.every((v) => Math.abs((v as number) - first) < 1e-9);
+  return validateTrafficLightEquation(raw, 7).ok;
 }
 
 function computeLamps(guessRaw: string, targetRaw: string): LampColor[] {
@@ -236,13 +187,12 @@ export const trafficLightCartridge: ServerGameCartridge<TrafficLightState> = {
   },
 
   onAction(state, playerId, action, _players, now) {
-    const expr = String(action.expr ?? '')
-      .replace(/×/g, '*')
-      .replace(/÷/g, '/')
-      .replace(/−/g, '-')
-      .trim();
+    const expr = normalizeEquationSymbols(String(action.expr ?? ''));
 
     if (state.subPhase === 'SETUP') {
+      if (state.secrets[playerId]) {
+        return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+      }
       if (!isValidEquation7(expr)) {
         return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
       }
@@ -262,6 +212,9 @@ export const trafficLightCartridge: ServerGameCartridge<TrafficLightState> = {
     }
 
     if (state.subPhase === 'GUESS') {
+      if (state.pendingGuesses[playerId]) {
+        return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+      }
       // Guesses only require 7 allowed symbols (need not be mathematically balanced!)
       if (expr.length !== 7 || !/^[0-9+\-*/^=]{7}$/.test(expr)) {
         return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
@@ -283,25 +236,65 @@ export const trafficLightCartridge: ServerGameCartridge<TrafficLightState> = {
   },
 
   runBots(state, bots, allPlayers, now) {
+    let announcement: string | undefined;
     for (const bot of bots) {
       if (state.subPhase === 'SETUP' && !state.secrets[bot.id]) {
         const pick = PRESET_EQUATIONS_7[Math.floor(Math.random() * PRESET_EQUATIONS_7.length)];
-        this.onAction(state, bot.id, { expr: pick }, allPlayers, now);
+        const res = this.onAction(state, bot.id, { expr: pick }, allPlayers, now);
+        if (res.announcement) announcement = res.announcement;
       } else if (state.subPhase === 'GUESS' && !state.pendingGuesses[bot.id]) {
-        const oppId = opponentOf(state.playerIds, bot.id);
-        const oppSecret = state.secrets[oppId] ?? PRESET_EQUATIONS_7[0];
-        const solveChance = state.turn * 0.14;
-        const guess =
-          Math.random() < solveChance
-            ? oppSecret
-            : PRESET_EQUATIONS_7[
-                (state.turn + Math.floor(Math.random() * PRESET_EQUATIONS_7.length)) %
-                  PRESET_EQUATIONS_7.length
-              ];
-        this.onAction(state, bot.id, { expr: guess }, allPlayers, now);
+        // Fair deduction strictly from this bot's own lamp history (never peeks at opponent secret!)
+        const hist = state.histories[bot.id] ?? [];
+        const used = new Set(hist.map((h) => h.expr));
+        const consistentPresets = PRESET_EQUATIONS_7.filter(
+          (cand) =>
+            !used.has(cand) &&
+            hist.every((h) => {
+              const sim = computeLamps(h.expr, cand);
+              return sim.every((c, idx) => c === h.lamps[idx]);
+            })
+        );
+        let guess: string;
+        if (consistentPresets.length > 0) {
+          guess = consistentPresets[Math.floor(Math.random() * consistentPresets.length)];
+        } else {
+          // Construct an exploratory guess honoring known green slots and yellow chars
+          const slots: Array<string | null> = Array(7).fill(null);
+          const forbidden = new Set<string>();
+          const mustInclude: string[] = [];
+          for (const h of hist) {
+            const hasGY = new Set<string>();
+            for (let i = 0; i < 7; i++) {
+              if (h.lamps[i] === 'G') {
+                slots[i] = h.expr[i];
+                hasGY.add(h.expr[i]);
+              } else if (h.lamps[i] === 'Y') {
+                hasGY.add(h.expr[i]);
+                if (!mustInclude.includes(h.expr[i])) mustInclude.push(h.expr[i]);
+              }
+            }
+            for (let i = 0; i < 7; i++) {
+              if (h.lamps[i] === 'R' && !hasGY.has(h.expr[i])) {
+                forbidden.add(h.expr[i]);
+              }
+            }
+          }
+          const alphabet = '0123456789+-*/^='.split('').filter((ch) => !forbidden.has(ch));
+          const pool = alphabet.length > 0 ? alphabet : '123456789+-*='.split('');
+          const filled = slots.map((s) => s ?? pool[Math.floor(Math.random() * pool.length)]);
+          for (const ch of mustInclude) {
+            if (!filled.includes(ch)) {
+              const openIdx = slots.findIndex((s) => s === null);
+              if (openIdx >= 0) filled[openIdx] = ch;
+            }
+          }
+          guess = filled.join('');
+        }
+        const res = this.onAction(state, bot.id, { expr: guess }, allPlayers, now);
+        if (res.announcement) announcement = res.announcement;
       }
     }
-    return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    return { state, finished: false, nextAlarmAt: state.phaseEndsAt, announcement };
   },
 
   onAlarm(state, players, now) {

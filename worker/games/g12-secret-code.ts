@@ -470,8 +470,16 @@ export const secretCodeCartridge: ServerGameCartridge<SecretCodeState> = {
       state.buzzerEndsAt !== null &&
       now >= state.buzzerEndsAt
     ) {
+      const timedOutId = state.buzzerPlayerId;
       state.buzzerPlayerId = null;
       state.buzzerEndsAt = null;
+      if (!state.solvedIds.includes(timedOutId) && !state.wrongIds.includes(timedOutId)) {
+        state.wrongIds.push(timedOutId);
+      }
+      checkRoundCompletionOrSuddenDeath(state, players, now);
+      if (state.subPhase !== 'PLAY') {
+        return { state, finished: false, nextAlarmAt: nextDeadline(state) };
+      }
     }
 
     if (state.solvedIds.includes(playerId) || state.wrongIds.includes(playerId)) {
@@ -553,8 +561,16 @@ export const secretCodeCartridge: ServerGameCartridge<SecretCodeState> = {
       state.buzzerEndsAt !== null &&
       now >= state.buzzerEndsAt
     ) {
+      const timedOutId = state.buzzerPlayerId;
       state.buzzerPlayerId = null;
       state.buzzerEndsAt = null;
+      if (!state.solvedIds.includes(timedOutId) && !state.wrongIds.includes(timedOutId)) {
+        state.wrongIds.push(timedOutId);
+      }
+      checkRoundCompletionOrSuddenDeath(state, allPlayers, now);
+      if (state.subPhase !== 'PLAY') {
+        return { state, finished: false, nextAlarmAt: nextDeadline(state) };
+      }
     }
 
     // If a bot currently holds the buzzer, submit answer after brief thinking pause
@@ -610,10 +626,25 @@ export const secretCodeCartridge: ServerGameCartridge<SecretCodeState> = {
         state.buzzerEndsAt !== null &&
         now >= state.buzzerEndsAt
       ) {
-        const holder = players.find((p) => p.id === state.buzzerPlayerId);
+        const timedOutId = state.buzzerPlayerId;
+        const holder = players.find((p) => p.id === timedOutId);
         state.buzzerPlayerId = null;
         state.buzzerEndsAt = null;
-        announcement = `${holder?.name ?? '玩家'} 逾時未作答，搶答權已釋放。`;
+        if (!state.solvedIds.includes(timedOutId) && !state.wrongIds.includes(timedOutId)) {
+          state.wrongIds.push(timedOutId);
+        }
+        const phaseMsg = checkRoundCompletionOrSuddenDeath(state, players, now);
+        announcement = `${holder?.name ?? '玩家'} 搶答逾時未作答，本回合失去作答資格。${
+          phaseMsg ? ` ${phaseMsg}` : ''
+        }`;
+        if (state.subPhase !== 'PLAY') {
+          return {
+            state,
+            finished: false,
+            nextAlarmAt: nextDeadline(state),
+            announcement,
+          };
+        }
       }
 
       if (now >= state.phaseEndsAt) {

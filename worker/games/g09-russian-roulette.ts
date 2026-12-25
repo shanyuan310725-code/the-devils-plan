@@ -19,8 +19,15 @@ export interface RouletteLogEntry {
   isPrivate: boolean;
   chambers?: Array<{ label: string; live: boolean }>;
   invest?: number;
-  tamperSwapped?: boolean;
+  tamperTriggered?: boolean;
+  tamperPair?: [string, string];
   summaryText?: string;
+}
+
+export interface PendingTamperState {
+  playerId: string;
+  seatNum: number;
+  invest: number;
 }
 
 export interface RussianRouletteState {
@@ -32,9 +39,9 @@ export interface RussianRouletteState {
   barrelOffset: number; // seat i faces chamber (i + barrelOffset) % N
   secretPoints: Record<string, number>; // 16 pts private per player!
   tamperPool: number; // hidden pooled tamper points (triggers at >= 6)
+  pendingTamper: PendingTamperState | null; // set only when pot hits >= 6; hidden from public view
   currentSeatIndex: number;
   turnsElapsed: number;
-  maxTurns: number;
   publicLog: string[];
   privateNotes: Record<string, string[]>;
   turnLog: RouletteLogEntry[];
@@ -43,6 +50,52 @@ export interface RussianRouletteState {
 
 function chamberLabel(idx: number): string {
   return String.fromCharCode(65 + idx);
+}
+
+function firingThresholdForSeats(n: number): number {
+  if (n <= 4) return Math.min(n, 2);
+  if (n <= 6) return 3;
+  return Math.ceil(n / 2);
+}
+
+function bulletCountForSeats(n: number): number {
+  if (n <= 4) return 1;
+  if (n <= 6) return 2;
+  return Math.max(2, Math.floor(n / 2));
+}
+
+function triggerFiring(
+  state: RussianRouletteState,
+  players: PlayerProfile[],
+  now: number,
+  reasonPrefix = '用完點數的玩家已達規定人數'
+): void {
+  const n = state.seatIds.length;
+  state.subPhase = 'FIRING';
+  state.pendingTamper = null;
+  state.phaseEndsAt = now + 6500;
+  state.firingOutcomes = {};
+  const hitNames: string[] = [];
+  state.seatIds.forEach((pid, seatIdx) => {
+    const chIdx = (seatIdx + state.barrelOffset) % n;
+    const isLive = state.chambers[chIdx];
+    state.firingOutcomes[pid] = isLive;
+    if (isLive) {
+      const pl = players.find((p) => p.id === pid);
+      hitNames.push(`${pl?.name ?? '玩家'}(彈巢 ${chamberLabel(chIdx)})`);
+    }
+  });
+  const firingMsg = `${reasonPrefix}，左輪手槍依序擊發。中彈者：${hitNames.join('、') || '無人中彈'}`;
+  state.publicLog.push(firingMsg);
+  state.turnLog.push({
+    id: state.turnLog.length + 1,
+    seatNum: 0,
+    actorId: 'system',
+    actorName: '系統',
+    kind: 'FIRING',
+    isPrivate: false,
+    summaryText: firingMsg,
+  });
 }
 
 function advanceTurnOrFire(
@@ -57,36 +110,13 @@ function advanceTurnOrFire(
     (pid) => (state.secretPoints[pid] ?? 0) <= 0
   ).length;
 
-  // Trigger firing as soon as half of seats hit 0 points or maxTurns reached!
-  if (exhaustedCount >= Math.ceil(n / 2) || state.turnsElapsed >= state.maxTurns) {
-    state.subPhase = 'FIRING';
-    state.phaseEndsAt = now + 6500;
-    state.firingOutcomes = {};
-    const hitNames: string[] = [];
-    state.seatIds.forEach((pid, seatIdx) => {
-      const chIdx = (seatIdx + state.barrelOffset) % n;
-      const isLive = state.chambers[chIdx];
-      state.firingOutcomes[pid] = isLive;
-      if (isLive) {
-        const pl = players.find((p) => p.id === pid);
-        hitNames.push(`${pl?.name ?? '玩家'}(彈巢 ${chamberLabel(chIdx)})`);
-      }
-    });
-    const firingMsg = `點數耗盡門檻觸發，左輪手槍依序擊發。中彈者：${hitNames.join('、') || '無人中彈'}`;
-    state.publicLog.push(firingMsg);
-    state.turnLog.push({
-      id: state.turnLog.length + 1,
-      seatNum: 0,
-      actorId: 'system',
-      actorName: '系統',
-      kind: 'FIRING',
-      isPrivate: false,
-      summaryText: firingMsg,
-    });
+  // Trigger firing strictly when exhausted player count reaches threshold (no artificial maxTurns cap!)
+  if (exhaustedCount >= firingThresholdForSeats(n)) {
+    triggerFiring(state, players, now);
     return;
   }
 
-  // Advance clockwise to next player with > 0 secret points
+  // Advance clockwise to next player with > 0 secret points (0-point players auto-skip)
   for (let step = 1; step <= n; step++) {
     const nextIdx = (state.currentSeatIndex + step) % n;
     const nextPid = state.seatIds[nextIdx];
@@ -97,8 +127,7 @@ function advanceTurnOrFire(
     }
   }
 
-  state.subPhase = 'FIRING';
-  state.phaseEndsAt = now + 6500;
+  triggerFiring(state, players, now, '全體點數已耗盡');
 }
 
 function buildRankings(state: RussianRouletteState, players: PlayerProfile[]): GameRankEntry[] {
@@ -136,13 +165,19 @@ function maskLogEntryForViewer(entry: RouletteLogEntry, viewerId: string | null)
   };
 }
 
+function parseChamberIndex(raw: unknown, n: number): number | null {
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < 0 || num >= n) return null;
+  return num;
+}
+
 export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState> = {
   id: 'russian_roulette',
 
   init({ players, now }) {
     const n = players.length;
     const seatIds = players.map((p) => p.id);
-    const bulletCount = Math.max(1, Math.floor(n / 2));
+    const bulletCount = bulletCountForSeats(n);
     const chambers = Array.from({ length: n }, (_, idx) => idx < bulletCount);
     for (let i = chambers.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -153,7 +188,9 @@ export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState>
     const privateNotes: Record<string, string[]> = {};
     for (const p of players) {
       secretPoints[p.id] = 16;
-      privateNotes[p.id] = [`彈巢共 ${n} 格，裝填了 ${bulletCount} 發實彈。你擁有 16 點秘密點數。`];
+      privateNotes[p.id] = [
+        `彈巢共 ${n} 格，裝填了 ${bulletCount} 發實彈。你擁有 16 點秘密點數（達 ${firingThresholdForSeats(n)} 人歸零即擊發）。`,
+      ];
     }
 
     const drawPouch = createDrawPouch(seatIds, now);
@@ -167,9 +204,9 @@ export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState>
         barrelOffset: 0,
         secretPoints,
         tamperPool: 0,
+        pendingTamper: null,
         currentSeatIndex: 0,
         turnsElapsed: 0,
-        maxTurns: n * 4,
         publicLog: [`左輪手槍已裝入 ${bulletCount} 發實彈，請先點擊抽籤布袋抽出號碼球決定座位。`],
         privateNotes,
         turnLog: [],
@@ -200,21 +237,59 @@ export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState>
     if (state.subPhase !== 'ACTION') {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
+
+    const n = state.seatIds.length;
+    const actorName = players.find((p) => p.id === playerId)?.name ?? '玩家';
+    const kind = String(action.kind ?? '');
+    const nextId = state.turnLog.length + 1;
+
+    // Step 2 of TAMPER: only the triggering player may choose the two adjacent chambers to swap
+    if (state.pendingTamper) {
+      if (state.pendingTamper.playerId !== playerId || kind !== 'TAMPER_SWAP') {
+        return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+      }
+      const c1 = parseChamberIndex(action.chamber, n);
+      if (c1 === null) {
+        return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+      }
+      const c2 = (c1 + 1) % n;
+      [state.chambers[c1], state.chambers[c2]] = [state.chambers[c2], state.chambers[c1]];
+      const label1 = chamberLabel(c1);
+      const label2 = chamberLabel(c2);
+      const { seatNum, invest } = state.pendingTamper;
+      state.pendingTamper = null;
+      // Blind swap rule: even the triggering player does NOT learn whether the chambers differed
+      state.privateNotes[playerId]?.push(
+        `動手腳已發動：已選擇秘密交換彈巢 ${label1} ↔ ${label2}（結果不公開）。`
+      );
+      state.publicLog.push(`${actorName} 執行了不公開行動。`);
+      state.turnLog.push({
+        id: nextId,
+        seatNum,
+        actorId: playerId,
+        actorName,
+        kind: 'TAMPER',
+        isPrivate: true,
+        invest,
+        tamperTriggered: true,
+        tamperPair: [label1, label2],
+      });
+      advanceTurnOrFire(state, players, now);
+      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    }
+
     const activePid = state.seatIds[state.currentSeatIndex];
     if (playerId !== activePid) {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
 
-    const n = state.seatIds.length;
     const seatNum = state.currentSeatIndex + 1;
     const availPts = state.secretPoints[playerId] ?? 0;
-    const actorName = players.find((p) => p.id === playerId)?.name ?? '玩家';
-    const kind = String(action.kind ?? 'PASS');
-    const c1 = Math.max(0, Math.min(n - 1, Number(action.chamber ?? 0)));
-    const c2 = (c1 + 1) % n;
-    const nextId = state.turnLog.length + 1;
 
     if (kind === 'PUBLIC_SCAN' && availPts >= 1) {
+      const c1 = parseChamberIndex(action.chamber, n);
+      if (c1 === null) return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+      const c2 = (c1 + 1) % n;
       state.secretPoints[playerId] -= 1;
       const live1 = state.chambers[c1];
       const live2 = state.chambers[c2];
@@ -236,6 +311,9 @@ export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState>
         ],
       });
     } else if (kind === 'PRIVATE_SCAN' && availPts >= 2) {
+      const c1 = parseChamberIndex(action.chamber, n);
+      if (c1 === null) return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+      const c2 = (c1 + 1) % n;
       state.secretPoints[playerId] -= 2;
       const live1 = state.chambers[c1];
       const live2 = state.chambers[c2];
@@ -284,33 +362,22 @@ export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState>
         summaryText: '轉2格',
       });
     } else if (kind === 'TAMPER') {
-      const invest = Math.max(1, Math.min(3, Math.min(availPts, Number(action.invest ?? 2))));
+      const invest = Number(action.invest);
+      if (!Number.isInteger(invest) || invest < 1 || invest > 3 || invest > availPts) {
+        return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+      }
       state.secretPoints[playerId] -= invest;
       state.tamperPool += invest;
-      let swapped = false;
       if (state.tamperPool >= 6) {
         state.tamperPool = 0;
-        const swapIdx1 = action.chamber !== undefined ? c1 : Math.floor(Math.random() * n);
-        const swapIdx2 = (swapIdx1 + 1) % n;
-        if (state.chambers[swapIdx1] !== state.chambers[swapIdx2]) {
-          [state.chambers[swapIdx1], state.chambers[swapIdx2]] = [
-            state.chambers[swapIdx2],
-            state.chambers[swapIdx1],
-          ];
-          swapped = true;
-          state.privateNotes[playerId]?.push(
-            `已達 6 點，已秘密調換彈巢 ${chamberLabel(swapIdx1)} 與 ${chamberLabel(swapIdx2)} 的彈藥。`
-          );
-        } else {
-          state.privateNotes[playerId]?.push(
-            `已達 6 點，彈巢 ${chamberLabel(swapIdx1)} 與 ${chamberLabel(swapIdx2)} 的彈藥相同，未產生變化。`
-          );
-        }
-      } else {
-        state.privateNotes[playerId]?.push(
-          `已秘密投入 ${invest} 點至動手腳，尚待累計滿 6 點。`
-        );
+        // Enter private chamber-pair pick (hidden from other players & TV!)
+        state.pendingTamper = { playerId, seatNum, invest };
+        state.phaseEndsAt = now + 30_000;
+        return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
       }
+      state.privateNotes[playerId]?.push(
+        `已秘密投入 ${invest} 點至動手腳，尚未補滿 6 點。`
+      );
       state.publicLog.push(`${actorName} 執行了不公開行動。`);
       state.turnLog.push({
         id: nextId,
@@ -320,22 +387,11 @@ export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState>
         kind: 'TAMPER',
         isPrivate: true,
         invest,
-        tamperSwapped: swapped,
+        tamperTriggered: false,
       });
     } else {
-      // PASS / Standby costs 1 secret point so firing convergence is guaranteed
-      state.secretPoints[playerId] = Math.max(0, availPts - 1);
-      state.privateNotes[playerId]?.push('選擇保留觀望（消耗 1 點時間點數）。');
-      state.publicLog.push(`${actorName} 執行了不公開行動。`);
-      state.turnLog.push({
-        id: nextId,
-        seatNum,
-        actorId: playerId,
-        actorName,
-        kind: 'PASS',
-        isPrivate: true,
-        summaryText: '不公開行動',
-      });
+      // Invalid action or PASS while still holding credits: reject cleanly
+      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
 
     advanceTurnOrFire(state, players, now);
@@ -356,24 +412,64 @@ export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState>
     if (state.subPhase !== 'ACTION') {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
+
+    const n = state.seatIds.length;
+
+    // If a bot triggered tamper >= 6, choose an adjacent pair to swap blindly
+    if (state.pendingTamper) {
+      const tamperBot = bots.find((b) => b.id === state.pendingTamper?.playerId);
+      if (tamperBot) {
+        const mySeat = state.seatIds.indexOf(tamperBot.id);
+        const myChamber = mySeat >= 0 ? (mySeat + state.barrelOffset) % n : 0;
+        const pick = Math.random() < 0.5 ? myChamber : Math.floor(Math.random() * n);
+        return this.onAction(state, tamperBot.id, { kind: 'TAMPER_SWAP', chamber: pick }, allPlayers, now);
+      }
+      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    }
+
     const activePid = state.seatIds[state.currentSeatIndex];
     const bot = bots.find((b) => b.id === activePid);
     if (!bot) {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
-    const n = state.seatIds.length;
+
     const mySeat = state.currentSeatIndex;
     const myChamber = (mySeat + state.barrelOffset) % n;
     const pts = state.secretPoints[bot.id] ?? 0;
 
-    if (state.chambers[myChamber] && pts >= 3 && Math.random() < 0.7) {
-      this.onAction(state, bot.id, { kind: 'ROTATE_1' }, allPlayers, now);
-    } else if (pts >= 2 && Math.random() < 0.45) {
+    // Fair memory reconstruction strictly from public scans & this bot's own private scans (never peeks!)
+    const known = new Map<number, boolean>();
+    for (const entry of state.turnLog) {
+      if (
+        (entry.kind === 'PUBLIC_SCAN' ||
+          (entry.kind === 'PRIVATE_SCAN' && entry.actorId === bot.id)) &&
+        entry.chambers
+      ) {
+        for (const ch of entry.chambers) {
+          const idx = ch.label.charCodeAt(0) - 65;
+          if (idx >= 0 && idx < n) known.set(idx, ch.live);
+        }
+      } else if (entry.kind === 'TAMPER' && entry.tamperTriggered && entry.actorId === bot.id && entry.tamperPair) {
+        for (const lbl of entry.tamperPair) {
+          known.delete(lbl.charCodeAt(0) - 65);
+        }
+      }
+    }
+
+    const myKnownLive = known.get(myChamber);
+    if (myKnownLive === true && pts >= 3) {
+      const kind = pts >= 4 && known.get((myChamber + 1) % n) === true ? 'ROTATE_2' : 'ROTATE_1';
+      this.onAction(state, bot.id, { kind }, allPlayers, now);
+    } else if (myKnownLive === undefined && pts >= 2 && Math.random() < 0.55) {
       this.onAction(state, bot.id, { kind: 'PRIVATE_SCAN', chamber: myChamber }, allPlayers, now);
-    } else if (pts >= 2 && Math.random() < 0.4) {
-      this.onAction(state, bot.id, { kind: 'TAMPER', chamber: myChamber, invest: 2 }, allPlayers, now);
+    } else if (pts >= 2 && Math.random() < 0.35) {
+      const invest = Math.min(pts, 1 + Math.floor(Math.random() * 3));
+      this.onAction(state, bot.id, { kind: 'TAMPER', invest }, allPlayers, now);
+    } else if (pts >= 3 && Math.random() < 0.28) {
+      this.onAction(state, bot.id, { kind: 'ROTATE_1' }, allPlayers, now);
     } else {
-      this.onAction(state, bot.id, { kind: 'PUBLIC_SCAN', chamber: myChamber }, allPlayers, now);
+      const scanTarget = Math.random() < 0.6 ? myChamber : Math.floor(Math.random() * n);
+      this.onAction(state, bot.id, { kind: 'PUBLIC_SCAN', chamber: scanTarget }, allPlayers, now);
     }
     return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
   },
@@ -412,6 +508,26 @@ export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState>
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
     if (state.subPhase === 'ACTION') {
+      if (state.pendingTamper) {
+        const { playerId, seatNum, invest } = state.pendingTamper;
+        const pl = players.find((p) => p.id === playerId);
+        state.pendingTamper = null;
+        state.privateNotes[playerId]?.push('動手腳選彈室逾時，本次未執行調換。');
+        state.publicLog.push(`${pl?.name ?? '玩家'} 執行了不公開行動。`);
+        state.turnLog.push({
+          id: state.turnLog.length + 1,
+          seatNum,
+          actorId: playerId,
+          actorName: pl?.name ?? '玩家',
+          kind: 'TAMPER',
+          isPrivate: true,
+          invest,
+          tamperTriggered: true,
+        });
+        advanceTurnOrFire(state, players, now);
+        return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+      }
+
       const activePid = state.seatIds[state.currentSeatIndex];
       const seatNum = state.currentSeatIndex + 1;
       state.secretPoints[activePid] = Math.max(0, (state.secretPoints[activePid] ?? 0) - 1);
@@ -449,10 +565,9 @@ export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState>
       barrelOffset: state.barrelOffset,
       currentSeatIndex: state.currentSeatIndex,
       turnsElapsed: state.turnsElapsed,
-      maxTurns: state.maxTurns,
       publicLog: state.publicLog.slice(-6),
       publicTimeline: state.turnLog.slice(-24).map((e) => maskLogEntryForViewer(e, null)),
-      // Strictly hide chambers until FIRING!
+      // Strictly hide chambers until FIRING, and never reveal pendingTamper publicly!
       chambers: state.subPhase === 'FIRING' ? state.chambers : null,
       firingOutcomes: state.subPhase === 'FIRING' ? state.firingOutcomes : null,
     };
@@ -462,6 +577,7 @@ export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState>
     return {
       myDrawnBall: projectPrivatePouchBall(state.drawPouch, playerId),
       mySecretPoints: state.secretPoints[playerId] ?? 0,
+      myPendingTamper: state.pendingTamper?.playerId === playerId,
       myNotes: (state.privateNotes[playerId] ?? []).slice(-6),
       myTimeline: state.turnLog.slice(-24).map((e) => maskLogEntryForViewer(e, playerId)),
     };
@@ -469,8 +585,7 @@ export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState>
 
   forceFinish(state, players, now) {
     if (state.subPhase !== 'FIRING') {
-      state.turnsElapsed = state.maxTurns;
-      advanceTurnOrFire(state, players, now);
+      triggerFiring(state, players, now, '房主提前結束對局');
     }
     return {
       state,

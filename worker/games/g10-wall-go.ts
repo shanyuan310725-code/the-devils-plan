@@ -171,13 +171,28 @@ function getReachableMoves(
     [0, 1],
   ];
   const results = new Map<string, ReachableMove>();
+  const freeDestinations = new Set<string>();
 
   const register = (mv: ReachableMove) => {
-    const key = `${mv.r},${mv.c}`;
-    const existing = results.get(key);
-    // Prefer non-wall-break move over wall-break move for the same destination cell
-    if (!existing || (existing.brokenEdge && !mv.brokenEdge)) {
-      results.set(key, mv);
+    const destKey = `${mv.r},${mv.c}`;
+    if (!mv.brokenEdge) {
+      // If a free (non-wall-break) path exists, remove any wall-break alternatives to the same destination
+      if (!freeDestinations.has(destKey)) {
+        for (const k of Array.from(results.keys())) {
+          if (k === destKey || k.startsWith(`${destKey}:`)) {
+            results.delete(k);
+          }
+        }
+        freeDestinations.add(destKey);
+        results.set(destKey, mv);
+      }
+      return;
+    }
+    if (freeDestinations.has(destKey)) return;
+    // Keep each distinct broken wall edge so CIRCLE pieces can choose which L-path wall to break
+    const edgeKey = `${destKey}:${mv.brokenEdge.type},${mv.brokenEdge.r},${mv.brokenEdge.c}`;
+    if (!results.has(edgeKey)) {
+      results.set(edgeKey, mv);
     }
   };
 
@@ -364,21 +379,29 @@ function evaluateTerritoriesAndIsolation(state: WallGoState): {
 }
 
 function buildRankings(state: WallGoState, players: PlayerProfile[]): GameRankEntry[] {
-  return [...players]
-    .sort((a, b) => {
-      const ta = state.territories[a.id] ?? { total: 0, largest: 0 };
-      const tb = state.territories[b.id] ?? { total: 0, largest: 0 };
-      return tb.total - ta.total || tb.largest - ta.largest;
-    })
-    .map((p, idx) => {
-      const t = state.territories[p.id] ?? { total: 0, largest: 0 };
-      return {
-        playerId: p.id,
-        rank: idx + 1,
-        rawScore: t.total * 10 + t.largest,
-        note: `領地 ${t.total} 格（最大塊 ${t.largest} 格）`,
-      };
-    });
+  const sorted = [...players].sort((a, b) => {
+    const ta = state.territories[a.id] ?? { total: 0, largest: 0 };
+    const tb = state.territories[b.id] ?? { total: 0, largest: 0 };
+    return tb.total - ta.total || tb.largest - ta.largest;
+  });
+
+  let currentRank = 1;
+  return sorted.map((p, idx) => {
+    const t = state.territories[p.id] ?? { total: 0, largest: 0 };
+    const prev = idx > 0 ? sorted[idx - 1] : null;
+    if (prev) {
+      const tp = state.territories[prev.id] ?? { total: 0, largest: 0 };
+      if (tp.total !== t.total || tp.largest !== t.largest) {
+        currentRank = idx + 1;
+      }
+    }
+    return {
+      playerId: p.id,
+      rank: currentRank,
+      rawScore: t.total * 100 + t.largest,
+      note: `領地 ${t.total} 格（最大塊 ${t.largest} 格）`,
+    };
+  });
 }
 
 function getSetupTray(state: WallGoState, playerId: string): WallGoSetupSlot[] {
@@ -580,7 +603,19 @@ export const wallGoCartridge: ServerGameCartridge<WallGoState> = {
     }
 
     const reachable = getReachableMoves(state, piece, useBreak);
-    const matchedMove = reachable.find((m) => m.r === toR && m.c === toC);
+    const reqBroken = action.brokenWall as WallEdgeRef | undefined;
+    const matchedMove =
+      (reqBroken &&
+        reachable.find(
+          (m) =>
+            m.r === toR &&
+            m.c === toC &&
+            m.brokenEdge &&
+            m.brokenEdge.type === reqBroken.type &&
+            m.brokenEdge.r === reqBroken.r &&
+            m.brokenEdge.c === reqBroken.c
+        )) ||
+      reachable.find((m) => m.r === toR && m.c === toC);
     if (!matchedMove) {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }

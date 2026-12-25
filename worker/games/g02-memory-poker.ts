@@ -80,14 +80,18 @@ function scoreRound(state: MemoryPokerState, players: PlayerProfile[]): void {
   state.roundWinnerIds = winnerIds;
   state.roundResults = {};
 
+  let sharedRankIdx = 0;
   evaluated.forEach((entry, idx) => {
+    if (idx > 0 && evaluated[idx - 1].powerScore !== entry.powerScore) {
+      sharedRankIdx = idx;
+    }
     const isWinner = entry.powerScore === topPower;
     if (isWinner) {
       state.wins[entry.playerId] = (state.wins[entry.playerId] ?? 0) + 1;
     }
     const pts = isWinner
       ? 100
-      : Math.max(10, 70 - idx * 12);
+      : Math.max(10, 70 - sharedRankIdx * 12);
     state.scores[entry.playerId] = (state.scores[entry.playerId] ?? 0) + pts;
     state.roundResults[entry.playerId] = {
       categoryName: entry.categoryName,
@@ -159,6 +163,9 @@ export const memoryPokerCartridge: ServerGameCartridge<MemoryPokerState> = {
     if (state.subPhase !== 'PICK') {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
+    if (state.picks[playerId]) {
+      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    }
     const slots = action.slots;
     if (!Array.isArray(slots) || slots.length !== 2) {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
@@ -201,6 +208,7 @@ export const memoryPokerCartridge: ServerGameCartridge<MemoryPokerState> = {
     if (state.subPhase !== 'PICK') {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
+    let announcement: string | undefined;
     for (const bot of bots) {
       if (state.picks[bot.id]) continue;
       // Bot remembers ~6 random positions and picks the strongest pair among them
@@ -224,9 +232,10 @@ export const memoryPokerCartridge: ServerGameCartridge<MemoryPokerState> = {
           }
         }
       }
-      this.onAction(state, bot.id, { slots: bestPair }, allPlayers, now);
+      const res = this.onAction(state, bot.id, { slots: bestPair }, allPlayers, now);
+      if (res.announcement) announcement = res.announcement;
     }
-    return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    return { state, finished: false, nextAlarmAt: state.phaseEndsAt, announcement };
   },
 
   onAlarm(state, players, now) {

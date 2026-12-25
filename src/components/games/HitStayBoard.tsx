@@ -27,7 +27,7 @@ interface HitStayShowdownEntry {
 
 interface HitStayPublicView {
   round: number;
-  maxRounds: number;
+  maxRounds: number | null;
   ante: number;
   limitNumber: number;
   deckRemaining: number;

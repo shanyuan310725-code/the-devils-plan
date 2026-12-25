@@ -25,7 +25,8 @@ interface RouletteLogEntry {
   isPrivate: boolean;
   chambers?: Array<{ label: string; live: boolean }>;
   invest?: number;
-  tamperSwapped?: boolean;
+  tamperTriggered?: boolean;
+  tamperPair?: [string, string];
   summaryText?: string;
 }
 
@@ -39,7 +40,6 @@ interface RussianRoulettePublicView {
   barrelOffset: number;
   currentSeatIndex: number;
   turnsElapsed: number;
-  maxTurns: number;
   publicLog: string[];
   publicTimeline?: RouletteLogEntry[];
   chambers: boolean[] | null;
@@ -49,6 +49,7 @@ interface RussianRoulettePublicView {
 interface RussianRoulettePrivateView {
   myDrawnBall?: number | null;
   mySecretPoints?: number;
+  myPendingTamper?: boolean;
   myNotes?: string[];
   myTimeline?: RouletteLogEntry[];
 }
@@ -147,6 +148,7 @@ const RussianRouletteInner: React.FC<{
   const activePid = pub.seatIds[pub.currentSeatIndex];
   const activePlayer = room.players.find((p) => p.id === activePid);
   const isMyTurn = !isTv && canAct && activePid === room.selfId && pub.subPhase === 'ACTION';
+  const isPendingTamperPick = !isTv && canAct && Boolean(priv.myPendingTamper) && pub.subPhase === 'ACTION';
   const myPts = priv.mySecretPoints ?? 0;
   const roundNum = Math.floor(pub.turnsElapsed / n) + 1;
   const secLeft = Math.max(0, Math.ceil((pub.phaseEndsAt - nowTs) / 1000));
@@ -171,8 +173,9 @@ const RussianRouletteInner: React.FC<{
   const revolverRotateDeg = activeTargetDeg + 90;
 
   const isSelectingScan =
-    isMyTurn && (actionMode === 'SELECT_PUBLIC_SCAN' || actionMode === 'SELECT_PRIVATE_SCAN');
-  const isSelectingTamper = isMyTurn && actionMode === 'SELECT_TAMPER';
+    isPendingTamperPick ||
+    (isMyTurn && (actionMode === 'SELECT_PUBLIC_SCAN' || actionMode === 'SELECT_PRIVATE_SCAN'));
+  const isSelectingTamper = !isPendingTamperPick && isMyTurn && actionMode === 'SELECT_TAMPER';
 
   const handleChamberClick = (chIdx: number) => {
     soundEngine.play('click');
@@ -201,7 +204,15 @@ const RussianRouletteInner: React.FC<{
   };
 
   const confirmScan = () => {
-    if (!isMyTurn || selectedPairStart === null) return;
+    if (selectedPairStart === null) return;
+    if (isPendingTamperPick) {
+      soundEngine.play('lock');
+      onAction({ kind: 'TAMPER_SWAP', chamber: selectedPairStart });
+      setActionMode('IDLE');
+      setSelectedPairStart(null);
+      return;
+    }
+    if (!isMyTurn) return;
     const kind = actionMode === 'SELECT_PUBLIC_SCAN' ? 'PUBLIC_SCAN' : 'PRIVATE_SCAN';
     soundEngine.play(kind === 'PRIVATE_SCAN' ? 'lock' : 'click');
     onAction({ kind, chamber: selectedPairStart });
@@ -212,9 +223,9 @@ const RussianRouletteInner: React.FC<{
   const submitTamper = (invest: number) => {
     if (!isMyTurn || myPts < invest) return;
     soundEngine.play('lock');
-    const myChamber = mySeatIdx >= 0 ? (mySeatIdx + pub.barrelOffset) % n : 0;
-    onAction({ kind: 'TAMPER', chamber: myChamber, invest });
+    onAction({ kind: 'TAMPER', invest });
     setActionMode('IDLE');
+    setSelectedPairStart(null);
   };
 
   const reversedTimeline = [...timeline].reverse();
@@ -280,7 +291,9 @@ const RussianRouletteInner: React.FC<{
         <div className="rr-ctrl-chambers-card">
           <div className="rr-ctrl-chambers-head">
             <span>
-              {isSelectingScan
+              {isPendingTamperPick
+                ? '動手腳已發動（已補滿 6 點）！請點選相鄰兩格彈室秘密交換'
+                : isSelectingScan
                 ? '請點選相鄰兩個彈室進行調查'
                 : '私密彈室筆記（點選切換 有子彈 / 空彈 / 未知）'}
             </span>
@@ -335,40 +348,50 @@ const RussianRouletteInner: React.FC<{
             {isSelectingScan ? (
               <div className="rr-subpanel">
                 <div className="rr-subpanel-title">
-                  {actionMode === 'SELECT_PUBLIC_SCAN' ? '公開調查（1 點）' : '不公開調查（2 點）'}
+                  {isPendingTamperPick
+                    ? '動手腳發動 · 選擇交換的相鄰彈室'
+                    : actionMode === 'SELECT_PUBLIC_SCAN'
+                    ? '公開調查（1 點）'
+                    : '不公開調查（2 點）'}
                 </div>
                 <div className="rr-subpanel-hint">
                   {selectedPairStart !== null ? (
                     <>
                       已選彈室{' '}
                       <strong className="font-mono" style={{ color: '#c4b5fd' }}>
-                        {String.fromCharCode(65 + selectedPairStart)}、
+                        {String.fromCharCode(65 + selectedPairStart)}
+                        {isPendingTamperPick ? ' ↔ ' : '、'}
                         {String.fromCharCode(65 + ((selectedPairStart + 1) % n))}
                       </strong>
+                      {isPendingTamperPick ? '（交換結果連本人也無法確認）' : null}
                     </>
+                  ) : isPendingTamperPick ? (
+                    '請點選上方任一彈室選擇要秘密交換的相鄰兩格。'
                   ) : (
                     '請點選上方任一彈室選擇相鄰兩格。'
                   )}
                 </div>
                 <div className="rr-subpanel-btns">
-                  <button
-                    type="button"
-                    className="btn-dp-stone"
-                    onClick={() => {
-                      soundEngine.play('click');
-                      setActionMode('IDLE');
-                      setSelectedPairStart(null);
-                    }}
-                  >
-                    取消
-                  </button>
+                  {!isPendingTamperPick && (
+                    <button
+                      type="button"
+                      className="btn-dp-stone"
+                      onClick={() => {
+                        soundEngine.play('click');
+                        setActionMode('IDLE');
+                        setSelectedPairStart(null);
+                      }}
+                    >
+                      取消
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="sc-submit-btn"
                     disabled={selectedPairStart === null}
                     onClick={confirmScan}
                   >
-                    確認調查
+                    {isPendingTamperPick ? '確認秘密交換' : '確認調查'}
                   </button>
                 </div>
               </div>
@@ -376,7 +399,7 @@ const RussianRouletteInner: React.FC<{
               <div className="rr-subpanel">
                 <div className="rr-subpanel-title">動手腳（私密投入 1–3 點）</div>
                 <div className="rr-subpanel-hint">
-                  選擇投入點數；投入較高者決定是否調換彈室。
+                  全員累積補滿 6 點時，由觸發者自選相鄰兩格彈室秘密交換，結果不公開。
                 </div>
                 <div className="rr-tamper-row">
                   <button
@@ -569,8 +592,9 @@ const RussianRouletteInner: React.FC<{
                         <span className="rr-log-private" style={{ color: '#ddd9e6' }}>
                           <Lock size={12} />
                           <span>
-                            動手腳 · 投入{entry.invest}點
-                            {entry.tamperSwapped ? '（已調換）' : ''}
+                            {entry.tamperPair
+                              ? `動手腳發動 ${entry.tamperPair[0]} ↔ ${entry.tamperPair[1]}（投入${entry.invest}點）`
+                              : `動手腳 · 投入${entry.invest}點`}
                           </span>
                         </span>
                       ) : (
@@ -959,8 +983,9 @@ const RussianRouletteInner: React.FC<{
                           <span className="rr-log-private" style={{ color: '#ddd9e6' }}>
                             <Lock size={12} />
                             <span>
-                              動手腳 · 投入{entry.invest}點
-                              {entry.tamperSwapped ? '（已調換）' : ''}
+                              {entry.tamperPair
+                                ? `動手腳發動 ${entry.tamperPair[0]} ↔ ${entry.tamperPair[1]}（投入${entry.invest}點）`
+                                : `動手腳 · 投入${entry.invest}點`}
                             </span>
                           </span>
                         ) : (
@@ -980,38 +1005,48 @@ const RussianRouletteInner: React.FC<{
               {isSelectingScan ? (
                 <div className="rr-subpanel">
                   <div className="rr-subpanel-title">
-                    {actionMode === 'SELECT_PUBLIC_SCAN' ? '公開調查（1點）' : '不公開調查（2點）'}
+                    {isPendingTamperPick
+                      ? '動手腳發動 · 選擇交換的相鄰彈室'
+                      : actionMode === 'SELECT_PUBLIC_SCAN'
+                      ? '公開調查（1點）'
+                      : '不公開調查（2點）'}
                   </div>
                   <div className="rr-subpanel-hint">
                     {selectedPairStart !== null
-                      ? `已選相鄰彈室：${String.fromCharCode(65 + selectedPairStart)}、${String.fromCharCode(65 + ((selectedPairStart + 1) % n))}`
+                      ? isPendingTamperPick
+                        ? `已選秘密交換：${String.fromCharCode(65 + selectedPairStart)} ↔ ${String.fromCharCode(65 + ((selectedPairStart + 1) % n))}（結果不公開）`
+                        : `已選相鄰彈室：${String.fromCharCode(65 + selectedPairStart)}、${String.fromCharCode(65 + ((selectedPairStart + 1) % n))}`
+                      : isPendingTamperPick
+                      ? '已補滿 6 點！請在左側彈巢點選兩個相鄰彈室秘密交換。'
                       : '請在左側彈巢點選兩個相鄰的彈室。'}
                   </div>
                   <div className="rr-subpanel-btns">
-                    <button
-                      type="button"
-                      className="btn-dp-stone"
-                      onClick={() => {
-                        soundEngine.play('click');
-                        setActionMode('IDLE');
-                        setSelectedPairStart(null);
-                      }}
-                    >
-                      取消
-                    </button>
+                    {!isPendingTamperPick && (
+                      <button
+                        type="button"
+                        className="btn-dp-stone"
+                        onClick={() => {
+                          soundEngine.play('click');
+                          setActionMode('IDLE');
+                          setSelectedPairStart(null);
+                        }}
+                      >
+                        取消
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="sc-submit-btn"
                       disabled={selectedPairStart === null}
                       onClick={confirmScan}
                     >
-                      確認
+                      {isPendingTamperPick ? '確認交換' : '確認'}
                     </button>
                   </div>
                 </div>
               ) : isSelectingTamper ? (
                 <div className="rr-subpanel">
-                  <div className="rr-subpanel-title">要投入的點數</div>
+                  <div className="rr-subpanel-title">要投入的點數（累積滿 6 點發動）</div>
                   <div className="rr-tamper-row">
                     <button
                       type="button"

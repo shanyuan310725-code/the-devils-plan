@@ -414,6 +414,27 @@ function buildAutoSubmission(
   };
 }
 
+/**
+ * Simple default submission for AFK human timeouts: uses the player's current hand
+ * in natural order without running the 720-permutation optimal solver.
+ */
+function buildTimeoutFallbackSubmission(
+  state: EquationHiLoState,
+  playerId: string
+): SubmittedEquation {
+  const cards = getPlayerNumberCards(state, playerId);
+  const nums = cards.map((c) => c.value);
+  const ops = [...(state.operators[playerId] ?? ['+', '-', '÷'])];
+  const val = evaluateEquation(nums, ops, null);
+  const payload: EquationPayload = { nums, ops, rootIdx: null };
+  return {
+    choice: 'high',
+    eq1: payload,
+    eq1Text: formatEquation(nums, ops, null),
+    eq1Val: val,
+  };
+}
+
 function compareHighTiebreak(
   cardsA: Array<{ value: number; color: HiLoCardColor }>,
   cardsB: Array<{ value: number; color: HiLoCardColor }>
@@ -515,54 +536,48 @@ function resolveShowdown(
 ): string {
   const inHand = getInHandPlayerIds(state, players);
 
-  // Fill any missing submissions automatically
+  // Fill any missing submissions with natural-order fallback (never grants brute-force optimal solution on AFK)
   for (const pid of inHand) {
     if (!state.submittedEqs[pid]) {
-      state.submittedEqs[pid] = buildAutoSubmission(state, pid, false);
+      state.submittedEqs[pid] = buildTimeoutFallbackSubmission(state, pid);
     }
   }
 
   const wonChipsMap: Record<string, number> = {};
   for (const pid of inHand) wonChipsMap[pid] = 0;
 
-  // Evaluate swing contenders first: a swing succeeds only if winning BOTH High and Low
-  const disqualifiedSwingers = new Set<string>();
+  // Evaluate overall High & Low winners across ALL contenders first.
+  // A Swing succeeds ONLY if that player wins BOTH overall High AND overall Low.
+  // Any Swinger who fails either side is eliminated and cannot win via another Swinger's disqualification.
+  const allHighContenders = inHand.filter((pid) => {
+    const c = state.submittedEqs[pid].choice;
+    return c === 'high' || c === 'swing';
+  });
+  const allLowContenders = inHand.filter((pid) => {
+    const c = state.submittedEqs[pid].choice;
+    return c === 'low' || c === 'swing';
+  });
+
+  const overallHighWinner = pickBestContender(state, allHighContenders, 'high');
+  const overallLowWinner = pickBestContender(state, allLowContenders, 'low');
+
   let highWinner: string | null = null;
   let lowWinner: string | null = null;
 
-  for (;;) {
-    const highCandidates = inHand.filter((pid) => {
-      if (disqualifiedSwingers.has(pid)) return false;
-      const c = state.submittedEqs[pid].choice;
-      return c === 'high' || c === 'swing';
-    });
-    const lowCandidates = inHand.filter((pid) => {
-      if (disqualifiedSwingers.has(pid)) return false;
-      const c = state.submittedEqs[pid].choice;
-      return c === 'low' || c === 'swing';
-    });
-
-    highWinner = pickBestContender(state, highCandidates, 'high');
-    lowWinner = pickBestContender(state, lowCandidates, 'low');
-
-    let removedAny = false;
-    if (
-      highWinner &&
-      state.submittedEqs[highWinner].choice === 'swing' &&
-      lowWinner !== highWinner
-    ) {
-      disqualifiedSwingers.add(highWinner);
-      removedAny = true;
-    }
-    if (
-      lowWinner &&
-      state.submittedEqs[lowWinner].choice === 'swing' &&
-      highWinner !== lowWinner
-    ) {
-      disqualifiedSwingers.add(lowWinner);
-      removedAny = true;
-    }
-    if (!removedAny) break;
+  if (
+    overallHighWinner &&
+    overallLowWinner &&
+    overallHighWinner === overallLowWinner &&
+    state.submittedEqs[overallHighWinner].choice === 'swing'
+  ) {
+    highWinner = overallHighWinner;
+    lowWinner = overallLowWinner;
+  } else {
+    // No Swinger won both sides; all Swing declarations fail. Pure High & Low contenders compete for their sides.
+    const pureHigh = inHand.filter((pid) => state.submittedEqs[pid].choice === 'high');
+    const pureLow = inHand.filter((pid) => state.submittedEqs[pid].choice === 'low');
+    highWinner = pickBestContender(state, pureHigh, 'high');
+    lowWinner = pickBestContender(state, pureLow, 'low');
   }
 
   let summary = '';
@@ -838,8 +853,23 @@ function startNewRound(
   state.showdown = null;
 
   const aliveIds = getAlivePlayerIds(state, players);
-  const firstId = aliveIds[state.dealerIndex % aliveIds.length] ?? players[0].id;
-  state.firstPlayerId = firstId;
+  if (round === 1 || !state.firstPlayerId) {
+    state.firstPlayerId = aliveIds[0] ?? players[0].id;
+  } else {
+    // Advance clockwise from previous firstPlayerId to next surviving player without skipping
+    const prevSeatIdx = players.findIndex((p) => p.id === state.firstPlayerId);
+    let nextFirst = aliveIds[0] ?? players[0].id;
+    if (prevSeatIdx >= 0 && players.length > 0) {
+      for (let step = 1; step <= players.length; step++) {
+        const cand = players[(prevSeatIdx + step) % players.length].id;
+        if (aliveIds.includes(cand)) {
+          nextFirst = cand;
+          break;
+        }
+      }
+    }
+    state.firstPlayerId = nextFirst;
+  }
 
   for (const pid of aliveIds) {
     state.operators[pid] = ['+', '-', '÷'];
@@ -903,20 +933,28 @@ function autoCompletePendingDiscards(
 function buildRankings(state: EquationHiLoState, players: PlayerProfile[]): GameRankEntry[] {
   return [...players]
     .sort((a, b) => {
-      const aElim = state.eliminatedIds.includes(a.id) ? 1 : 0;
-      const bElim = state.eliminatedIds.includes(b.id) ? 1 : 0;
+      const aElimIdx = state.eliminatedIds.indexOf(a.id);
+      const bElimIdx = state.eliminatedIds.indexOf(b.id);
+      const aElim = aElimIdx !== -1 ? 1 : 0;
+      const bElim = bElimIdx !== -1 ? 1 : 0;
       if (aElim !== bElim) return aElim - bElim;
+      if (aElim && bElim) {
+        // Later-eliminated player ranks higher!
+        return bElimIdx - aElimIdx;
+      }
       return (state.chips[b.id] ?? 0) - (state.chips[a.id] ?? 0);
     })
     .map((p, idx) => {
+      const elimIdx = state.eliminatedIds.indexOf(p.id);
       const chips = state.chips[p.id] ?? 0;
       return {
         playerId: p.id,
         rank: idx + 1,
-        rawScore: chips,
-        note: state.eliminatedIds.includes(p.id)
-          ? '籌碼歸零淘汰'
-          : `剩餘籌碼 ${chips} 枚`,
+        rawScore: elimIdx !== -1 ? Math.max(0, elimIdx) : 100 + chips * 4,
+        note:
+          elimIdx !== -1
+            ? `第 ${elimIdx + 1} 位淘汰`
+            : `剩餘籌碼 ${chips} 枚`,
       };
     });
 }

@@ -777,12 +777,12 @@ export const HeavyThirteenBoard: React.FC<GameViewProps> = ({
               <div className="h13-cards-grid" role="group" aria-label="岩石牌">
                 {FIXED_ROCK_SLOTS.map((val) => {
                   const inHand = (priv.rocks ?? []).includes(val);
-                  const isSubmittedVal = priv.mySubmission?.rock === val;
+                  const isSubmittedVal =
+                    pub.subPhase === 'SUBMIT' && priv.mySubmission?.rock === val;
                   const isSelectable =
                     pub.subPhase === 'SUBMIT' && !priv.mySubmission && inHand;
                   const isSelected =
-                    (isSelectable && pickedRock === val) ||
-                    (pub.subPhase === 'SUBMIT' && isSubmittedVal);
+                    (isSelectable && pickedRock === val) || isSubmittedVal;
 
                   return (
                     <button

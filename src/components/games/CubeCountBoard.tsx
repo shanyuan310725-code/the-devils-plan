@@ -240,7 +240,7 @@ const GoldenVoxelViewport: React.FC<{
       const cam = cameraRef.current;
       if (autoOrbit && !cam.dragging) {
         cam.yaw += dt * 0.24;
-        cam.pitch = 0.58 + Math.sin(nowTs * 0.00045) * 0.1;
+        cam.pitch = 0.77 + Math.sin(nowTs * 0.00045) * 0.07; // 40.1° .. 48.1° (above 40° visibility guarantee)
       } else if (!cam.dragging) {
         cam.yaw += cam.velYaw;
         cam.pitch = Math.max(0.18, Math.min(1.36, cam.pitch + cam.velPitch));

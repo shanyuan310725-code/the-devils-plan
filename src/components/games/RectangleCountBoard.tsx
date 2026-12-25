@@ -193,13 +193,24 @@ export const RectangleCountBoard: React.FC<GameViewProps> = ({
     ? room.players.find((p) => p.id === pub.roundWinnerId)
     : null;
 
-  // During REVEAL, cycle through solutionRects every 700ms so spectators see each valid rectangle clearly
+  // During REVEAL, cycle through solutionRects every 750ms so spectators see each valid rectangle clearly
   const solutionRects = pub.solutionRects ?? [];
   const activeRevealIdx =
     isReveal && solutionRects.length > 0
-      ? Math.floor((nowMs - (pub.phaseStartedAt ?? nowMs)) / 750) % solutionRects.length
+      ? Math.max(0, Math.floor((nowMs - (pub.phaseStartedAt ?? nowMs)) / 750)) %
+        solutionRects.length
       : -1;
   const activeRevealRect = activeRevealIdx >= 0 ? solutionRects[activeRevealIdx] : null;
+
+  const rectContainsHole = (rect: RectCoords): boolean => {
+    for (let r = rect.r1; r <= rect.r2; r++) {
+      for (let c = rect.c1; c <= rect.c2; c++) {
+        if (pub.grid[r]?.[c] === null) return true;
+      }
+    }
+    return false;
+  };
+  const dragHasHole = dragPreview ? rectContainsHole(dragPreview) : false;
 
   // Pointer coordinate -> (row, col) cell lookup on the grid surface
   const pointerToCell = (clientX: number, clientY: number): { r: number; c: number } | null => {
@@ -218,7 +229,7 @@ export const RectangleCountBoard: React.FC<GameViewProps> = ({
   const handleGridPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!canMark || e.button !== 0) return;
     const cell = pointerToCell(e.clientX, e.clientY);
-    if (!cell) return;
+    if (!cell || pub.grid[cell.r]?.[cell.c] === null) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     dragOriginRef.current = cell;
     setDragPreview({ r1: cell.r, c1: cell.c, r2: cell.r, c2: cell.c });
@@ -245,7 +256,7 @@ export const RectangleCountBoard: React.FC<GameViewProps> = ({
     const finalRect = dragPreview;
     dragOriginRef.current = null;
     setDragPreview(null);
-    if (!finalRect) return;
+    if (!finalRect || rectContainsHole(finalRect)) return;
 
     soundEngine.play('click');
     setMarkState((prev) => {
@@ -349,6 +360,8 @@ export const RectangleCountBoard: React.FC<GameViewProps> = ({
           row.map((val, c) =>
             val === null ? (
               <div key={`${r}-${c}`} className="rc-cell-empty" aria-hidden="true" />
+            ) : val === 0 ? (
+              <div key={`${r}-${c}`} className="rc-cell rc-cell-blank" aria-label="空格" />
             ) : (
               <div key={`${r}-${c}`} className="rc-cell font-display tabular">
                 {val}
@@ -380,6 +393,7 @@ export const RectangleCountBoard: React.FC<GameViewProps> = ({
             {dragPreview && (
               <div
                 className="rc-mark-preview"
+                data-invalid={dragHasHole ? 'true' : undefined}
                 style={{
                   left: `${(dragPreview.c1 / pub.cols) * 100}%`,
                   top: `${(dragPreview.r1 / pub.rows) * 100}%`,
@@ -388,6 +402,12 @@ export const RectangleCountBoard: React.FC<GameViewProps> = ({
                 }}
               />
             )}
+          </div>
+        )}
+
+        {!tvMode && !isReveal && dragHasHole && (
+          <div className="rc-hole-pill" role="status">
+            包含沒有格子的位置
           </div>
         )}
 

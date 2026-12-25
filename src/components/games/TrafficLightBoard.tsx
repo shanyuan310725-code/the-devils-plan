@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, ChevronRight, Delete, Dices, Eye, EyeOff, Lock, X } from 'lucide-react';
+import { validateTrafficLightEquation } from '../../../shared/traffic-light-math.ts';
 import { soundEngine } from '../../audio/soundEngine';
 import type { GameViewProps } from './BrainMassGames.tsx';
 
@@ -57,74 +58,9 @@ function formatClock(sec: number): string {
   return `${m.toString().padStart(2, '0')}:${rem.toString().padStart(2, '0')}`;
 }
 
-function evalSideClient(expr: string): number | null {
-  if (!/^[0-9+\-*/^]+$/.test(expr)) return null;
-  if (/^[+\-*/^]|[+\-*/^]$/.test(expr)) return null;
-  if (/[+\-*/^]{2,}/.test(expr)) return null;
-  const tokens = expr.match(/\d+|[+\-*/^]/g);
-  if (!tokens) return null;
-  for (const t of tokens) {
-    if (/^\d+$/.test(t) && t.length > 1 && t.startsWith('0')) return null;
-  }
-  const values: Array<number | string> = tokens.map((t) => (/^\d+$/.test(t) ? Number(t) : t));
-  for (let i = 0; i < values.length; i++) {
-    if (values[i] === '^') {
-      const base = Number(values[i - 1]);
-      const exp = Number(values[i + 1]);
-      if (!Number.isFinite(base) || !Number.isFinite(exp) || exp > 9) return null;
-      values.splice(i - 1, 3, Math.pow(base, exp));
-      i -= 1;
-    }
-  }
-  for (let i = 0; i < values.length; i++) {
-    if (values[i] === '*' || values[i] === '/') {
-      const a = Number(values[i - 1]);
-      const b = Number(values[i + 1]);
-      if (values[i] === '/') {
-        if (b === 0) return null;
-        values.splice(i - 1, 3, a / b);
-      } else {
-        values.splice(i - 1, 3, a * b);
-      }
-      i -= 1;
-    }
-  }
-  let acc = Number(values[0]);
-  for (let i = 1; i < values.length; i += 2) {
-    const op = values[i];
-    const b = Number(values[i + 1]);
-    acc = op === '+' ? acc + b : acc - b;
-  }
-  return Number.isFinite(acc) ? acc : null;
-}
-
 function validateSecretEquation7(raw: string): { ok: boolean; reason: string } {
-  const norm = raw.replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-');
-  if (norm.length < SLOT_LEN) {
-    return { ok: false, reason: `尚需輸入 ${SLOT_LEN - norm.length} 格` };
-  }
-  if (!/^[0-9]/.test(norm)) {
-    return { ok: false, reason: '算式必須以數字開頭' };
-  }
-  if (!norm.includes('=')) {
-    return { ok: false, reason: '算式必須包含等號（=）' };
-  }
-  if (/[+\-*/^=]{2,}/.test(norm) || /[+\-*/^=]$/.test(norm)) {
-    return { ok: false, reason: '符號不可相鄰或置於結尾' };
-  }
-  const parts = norm.split('=');
-  if (parts.some((p) => p.length === 0)) {
-    return { ok: false, reason: '等號兩側皆須為有效算式' };
-  }
-  const vals = parts.map(evalSideClient);
-  if (vals.some((v) => v === null)) {
-    return { ok: false, reason: '不可含 0 開頭多位數、除以零或非法運算' };
-  }
-  const first = vals[0] as number;
-  if (!vals.every((v) => Math.abs((v as number) - first) < 1e-9)) {
-    return { ok: false, reason: '等號兩側計算結果不相等' };
-  }
-  return { ok: true, reason: '算式成立，可提交鎖定' };
+  const res = validateTrafficLightEquation(raw, SLOT_LEN);
+  return { ok: res.ok, reason: res.reason };
 }
 
 /** 3D Beveled Glossy Traffic Light Tile (Red ✕ / Yellow ◆ / Green ●, plus Colorblind mode) */

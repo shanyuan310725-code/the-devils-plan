@@ -160,7 +160,7 @@ const RectGridFigure: React.FC<{ highlightMode?: 'none' | 'pair' | 'triple'; buz
             tone={v === null ? 'dark' : 'white'}
             highlightGold={
               (highlightMode === 'pair' && (idx === 0 || idx === 1)) ||
-              (highlightMode === 'triple' && (idx === 2 || idx === 4 || idx === 5))
+              (highlightMode === 'triple' && (idx === 1 || idx === 2 || idx === 4 || idx === 5))
             }
           >
             {v ?? ''}
@@ -412,7 +412,7 @@ const CardMini: React.FC<{ t: string; red?: boolean }> = ({ t, red }) => (
   </span>
 );
 
-const PokerRuleFigure: React.FC<{ mode: 'grid_open' | 'grid_closed' | 'ranks' | 'tiebreak' }> = ({
+const PokerRuleFigure: React.FC<{ mode: 'grid_open' | 'grid_closed' | 'ranks' | 'tiebreak' | 'kicker' }> = ({
   mode,
 }) => {
   if (mode === 'ranks') {
@@ -460,7 +460,29 @@ const PokerRuleFigure: React.FC<{ mode: 'grid_open' | 'grid_closed' | 'ranks' | 
     );
   }
 
-  const openSample = ['♠4', '♥K', '♦9', '♣2', '♥A', '♠J', '♣7', '♦Q', '♠10', '♥6', '♣K', '♦3', '♥8', '♠5', '♦A', '♣9'];
+  if (mode === 'kicker') {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', gap: 3, padding: 5, border: '1.5px solid #f5d061', borderRadius: 5 }}>
+          <CardMini t="Q" red />
+          <CardMini t="Q" />
+          <CardMini t="Q" red />
+          <CardMini t="A" />
+          <CardMini t="9" />
+        </div>
+        <span style={{ fontWeight: 900, fontSize: '0.82rem' }}>VS</span>
+        <div style={{ display: 'flex', gap: 3, padding: 5, border: '1px solid #292844', borderRadius: 5, opacity: 0.8 }}>
+          <CardMini t="Q" red />
+          <CardMini t="Q" />
+          <CardMini t="Q" red />
+          <CardMini t="K" red />
+          <CardMini t="9" />
+        </div>
+      </div>
+    );
+  }
+
+  const openSample = ['♠4', '♥K', '♦9', '♣2', '♥A', '♠Q', '♣7', '♦Q', '♠10', '♥4', '♣K', '♦3', '♥8', '♠5', '♦A', '♣9'];
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 28px)', gap: 4 }}>
@@ -657,7 +679,7 @@ const Heavy13RuleFigure: React.FC<{ mode: 'pedestals' | 'hand' | 'order' | 'bust
 };
 
 // 5. Wall Go II Figures
-const WallGoRuleFigure: React.FC<{ mode: 'board' | 'pieces' | 'wallbreak' }> = ({ mode }) => {
+const WallGoRuleFigure: React.FC<{ mode: 'board' | 'pieces' | 'wallbreak' | 'separated' }> = ({ mode }) => {
   if (mode === 'pieces') {
     return (
       <div style={{ display: 'flex', gap: 22, alignItems: 'center' }}>
@@ -707,7 +729,10 @@ const WallGoRuleFigure: React.FC<{ mode: 'board' | 'pieces' | 'wallbreak' }> = (
         const c = idx % 5;
         const isGoldPiece = r === 1 && c === 1;
         const isBluePiece = r === 3 && c === 3;
-        const wallRight = (r === 1 && c === 2) || (r === 2 && c === 2);
+        const wallRight =
+          (mode === 'separated' && r === 0 && c === 2) ||
+          (r === 1 && c === 2) ||
+          (r === 2 && c === 2);
         const wallBottom = r === 2 && (c === 0 || c === 1 || c === 2);
         return (
           <div
@@ -983,7 +1008,7 @@ export const GAME_RULEBOOKS: Record<CatalogGameId, RulePageSpec[]> = {
       text: '用完點數的玩家達到規定人數時，立刻開始擊發。剩餘點數不公開，因此擊發會毫無預警地開始。',
     },
     {
-      figure: <RevolverRuleFigure liveChambers={[1, 4]} barrelRotateDeg={30} />,
+      figure: <RevolverRuleFigure liveChambers={[1, 4]} barrelRotateDeg={60} />,
       text: '從槍口指向的玩家開始，順時針一發一發擊發。所在彈室有子彈的玩家落敗。',
     },
   ],
@@ -1023,7 +1048,7 @@ export const GAME_RULEBOOKS: Record<CatalogGameId, RulePageSpec[]> = {
       text: '玩家的牌型相同時，組成牌型的點數較大的玩家獲勝。',
     },
     {
-      figure: <PokerRuleFigure mode="tiebreak" />,
+      figure: <PokerRuleFigure mode="kicker" />,
       text: '如果牌型的點數也相同，其餘的牌點數較大者獲勝。此時不比較花色。',
     },
     {
@@ -1087,8 +1112,8 @@ export const GAME_RULEBOOKS: Record<CatalogGameId, RulePageSpec[]> = {
     { figure: <WallGoRuleFigure mode="board" />, text: '若棋子移動的路徑被牆擋住，就不能朝該方向移動。' },
     { figure: <WallGoRuleFigure mode="wallbreak" />, text: '不過，每位玩家在自己的回合僅有 1 次機會可以破牆移動。此時必須破除移動路徑上的牆再移動。' },
     { figure: <WallGoRuleFigure mode="board" />, text: '沒有棋子可以移動的玩家會被跳過回合。所有玩家都無法移動時，遊戲結束。' },
-    { figure: <WallGoRuleFigure mode="board" />, text: '以同樣方式持續移動棋子與立牆，當各玩家的棋子被牆隔開、各自的領地分離時，遊戲立即結束。' },
-    { figure: <WallGoRuleFigure mode="board" />, text: '請注意，此時即使有玩家尚未使用破牆，遊戲仍會結束。' },
+    { figure: <WallGoRuleFigure mode="separated" />, text: '以同樣方式持續移動棋子與立牆，當各玩家的棋子被牆隔開、各自的領地分離時，遊戲立即結束。' },
+    { figure: <WallGoRuleFigure mode="separated" />, text: '請注意，此時即使有玩家尚未使用破牆，遊戲仍會結束。' },
     { figure: <ClassicCardFigure tiles={['24 格', 'VS', '18 格']} caption="領地由大到小排名" />, text: '合計各玩家棋子所在領地的格數，依領地由大到小決定排名。' },
     { figure: <ClassicCardFigure tiles={['最大單塊 16 格', '>', '最大單塊 12 格']} />, text: '若合計的領地大小相同，則只比較這些玩家領地中較大的那一塊來決定排名。' },
     { figure: <ClassicCardFigure tiles={['平手重賽']} />, text: '若仍無法分出排名，同分的玩家再比一次。' },
@@ -1102,7 +1127,7 @@ export const GAME_RULEBOOKS: Record<CatalogGameId, RulePageSpec[]> = {
 
   // 7. 算式紅綠燈 (All 22 verbatim pages from devilsplan.jaehan.blog!)
   traffic_light: [
-    { figure: <TrafficRuleFigure chars={['1', '2', '+', '6', '=', '1', '8']} tones={['green', 'yellow', 'red', 'green', 'green', 'green', 'red']} />, text: '算式紅綠燈是透過顏色提示，猜出對手玩家所出算式的遊戲。' },
+    { figure: <TrafficRuleFigure chars={['1', '2', '+', '6', '=', '1', '8']} tones={['green', 'yellow', 'green', 'green', 'green', 'red', 'red']} />, text: '算式紅綠燈是透過顏色提示，猜出對手玩家所出算式的遊戲。' },
     { figure: <TrafficRuleFigure chars={['3', '×', '6', '-', '9', '=', '9']} />, text: '遊戲開始後，玩家需在 3 分鐘內秘密提交自己的算式。' },
     { figure: <TrafficRuleFigure chars={['0–9', '+', '-', '×', '÷', '=', '^']} />, text: '算式可使用的數字為 0 到 9，符號為加、減、乘、除、等號、次方。' },
     { figure: <TrafficRuleFigure chars={['2', '^', '3', '+', '1', '=', '9']} />, text: '數字與符號都可以重複使用。' },
@@ -1119,9 +1144,9 @@ export const GAME_RULEBOOKS: Record<CatalogGameId, RulePageSpec[]> = {
     { figure: <TrafficRuleFigure chars={['7', '+', '8', '-', '6', '=', '9']} tones={['white', 'white', 'yellow', 'white', 'yellow', 'white', 'white']} />, text: '黃色表示該數字或符號在正解算式中，但位置不對。' },
     { figure: <TrafficRuleFigure chars={['7', '+', '8', '-', '6', '=', '9']} tones={['white', 'green', 'white', 'white', 'white', 'green', 'green']} />, text: '綠色表示該數字或符號在正確的位置。' },
     { figure: <ClassicCardFigure tiles={['灰 (無)', '橘 (錯位)', '藍 (正確)']} caption="紅綠色弱模式" />, text: '在設定中開啟紅綠色弱模式後，紅、黃、綠會改為灰、橘、藍。' },
-    { figure: <TrafficRuleFigure chars={['9', '+', '9', '-', '9', '=', '9']} tones={['red', 'white', 'yellow', 'white', 'red', 'green', 'green']} />, text: '若同一個數字或符號寫了好幾個，但正解算式中只有 1 個，其中一個會依位置顯示綠色或黃色，其餘全部顯示紅色。' },
+    { figure: <TrafficRuleFigure chars={['9', '+', '9', '-', '9', '=', '9']} tones={['red', 'white', 'red', 'white', 'red', 'white', 'green']} />, text: '若同一個數字或符號寫了好幾個，但正解算式中只有 1 個，其中一個會依位置顯示綠色或黃色，其餘全部顯示紅色。' },
     { figure: <ClassicCardFigure tiles={['00:00 逾時', '無顏色提示']} />, text: '若未在時限內寫出答案，就不會得到任何提示。' },
-    { figure: <TrafficRuleFigure chars={['8', '×', '2', '-', '7', '=', '9']} tones={['green', 'yellow', 'green', 'green', 'yellow', 'green', 'green']} />, text: '玩家參考得到的提示，再次在 5 分鐘內修改並寫出預測算式。' },
+    { figure: <TrafficRuleFigure chars={['6', '×', '3', '-', '9', '=', '9']} tones={['yellow', 'green', 'yellow', 'green', 'green', 'green', 'green']} />, text: '玩家參考得到的提示，再次在 5 分鐘內修改並寫出預測算式。' },
     { figure: <TrafficRuleFigure chars={['3', '×', '6', '-', '9', '=', '9']} tones={['green', 'green', 'green', 'green', 'green', 'green', 'green']} />, text: '如此反覆作答，猜中對手正解算式的玩家獲勝。' },
     { figure: <ClassicCardFigure tiles={['同回雙雙命中', '→ 重新出題加賽']} />, text: '若雙方在同一回合都猜中正解算式，則重新出題再戰，直到分出勝負。' },
   ],
