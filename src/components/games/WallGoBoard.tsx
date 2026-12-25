@@ -3,6 +3,10 @@ import { Hammer } from 'lucide-react';
 import type { PlayerProfile } from '../../../shared/types.ts';
 import { soundEngine } from '../../audio/soundEngine.ts';
 import type { GameViewProps } from './BrainMassGames.tsx';
+import {
+  NumberBallDrawStage,
+  type PublicDrawPouchView,
+} from './NumberBallDrawStage.tsx';
 
 type WallDir = 'N' | 'E' | 'S' | 'W';
 type PieceKind = 'SQUARE' | 'CIRCLE';
@@ -37,7 +41,8 @@ interface WallGoSetupSlot {
 }
 
 interface WallGoPublicView {
-  subPhase: 'SETUP' | 'PLAY' | 'REVEAL';
+  subPhase: 'DRAW_ORDER' | 'SETUP' | 'PLAY' | 'REVEAL';
+  drawPouch?: PublicDrawPouchView | null;
   phaseStartedAt?: number;
   phaseEndsAt: number;
   boardSize: number;
@@ -59,6 +64,7 @@ interface WallGoPublicView {
 }
 
 interface WallGoPrivateView {
+  myDrawnBall?: number | null;
   setupTray?: WallGoSetupSlot[];
   unplacedKinds?: PieceKind[];
   legalMoves?: Record<string, LegalMove[]>;
@@ -136,6 +142,25 @@ export const WallGoBoard: React.FC<GameViewProps> = ({
   }, [pub?.playerIds]);
 
   if (!pub) return null;
+
+  if (pub.subPhase === 'DRAW_ORDER' && pub.drawPouch) {
+    return (
+      <NumberBallDrawStage
+        title="決定順序"
+        revealHeadline="1 號為先手"
+        accentTheme="obsidian"
+        seatIds={pub.playerIds}
+        players={room.players}
+        selfId={room.selfId}
+        isTv={isTv}
+        canAct={canAct}
+        controllerOnly={controllerOnly}
+        pouch={pub.drawPouch}
+        myBall={priv.myDrawnBall ?? null}
+        onDraw={() => onAction({ type: 'DRAW_BALL' })}
+      />
+    );
+  }
 
   const selfId = room.selfId;
   const isTwoPlayer = pub.isTwoPlayer ?? pub.playerIds.length === 2;

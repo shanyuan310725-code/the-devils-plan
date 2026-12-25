@@ -1,4 +1,13 @@
 import type { PlayerProfile } from '../../shared/types.ts';
+import {
+  advancePouchOnAlarm,
+  createDrawPouch,
+  orderedSeatIdsFromPouch,
+  projectPrivatePouchBall,
+  projectPublicPouch,
+  recordPouchDraw,
+  type DrawPouchState,
+} from './draw-pouch.ts';
 import type { GameRankEntry, ServerGameCartridge } from './types.ts';
 
 export interface RouletteLogEntry {
@@ -15,7 +24,8 @@ export interface RouletteLogEntry {
 }
 
 export interface RussianRouletteState {
-  subPhase: 'ACTION' | 'FIRING';
+  subPhase: 'DRAW_ORDER' | 'ACTION' | 'FIRING';
+  drawPouch: DrawPouchState | null;
   phaseEndsAt: number;
   seatIds: string[]; // seat 0..N-1
   chambers: boolean[]; // true = live bullet, false = empty
@@ -146,11 +156,12 @@ export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState>
       privateNotes[p.id] = [`彈巢共 ${n} 格，裝填了 ${bulletCount} 發實彈。你擁有 16 點秘密點數。`];
     }
 
-    const endsAt = now + 60000;
+    const drawPouch = createDrawPouch(seatIds, now);
     return {
       state: {
-        subPhase: 'ACTION',
-        phaseEndsAt: endsAt,
+        subPhase: 'DRAW_ORDER',
+        drawPouch,
+        phaseEndsAt: drawPouch.endsAt,
         seatIds,
         chambers,
         barrelOffset: 0,
@@ -159,17 +170,33 @@ export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState>
         currentSeatIndex: 0,
         turnsElapsed: 0,
         maxTurns: n * 4,
-        publicLog: [`左輪手槍已裝入 ${bulletCount} 發實彈，座位 1 號開始順時針行動。`],
+        publicLog: [`左輪手槍已裝入 ${bulletCount} 發實彈，請先點擊抽籤布袋抽出號碼球決定座位。`],
         privateNotes,
         turnLog: [],
         firingOutcomes: {},
       },
       finished: false,
-      nextAlarmAt: endsAt,
+      nextAlarmAt: drawPouch.endsAt,
+      announcement: `俄羅斯輪盤開始。請先點擊抽籤布袋抽出號碼球決定座位順序。`,
     };
   },
 
   onAction(state, playerId, action, players, now) {
+    if (state.subPhase === 'DRAW_ORDER' && String(action.type ?? '') === 'DRAW_BALL' && state.drawPouch) {
+      const enteredReveal = recordPouchDraw(state.drawPouch, playerId, state.seatIds, now);
+      state.phaseEndsAt = state.drawPouch.endsAt;
+      if (enteredReveal) {
+        state.publicLog.push('全員抽球完畢，即將揭曉座位順序。');
+        return {
+          state,
+          finished: false,
+          nextAlarmAt: state.phaseEndsAt,
+          announcement: '全員抽球完畢，號碼球揭曉！',
+        };
+      }
+      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    }
+
     if (state.subPhase !== 'ACTION') {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
@@ -316,6 +343,16 @@ export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState>
   },
 
   runBots(state, bots, allPlayers, now) {
+    if (state.subPhase === 'DRAW_ORDER' && state.drawPouch?.stage === 'PICKING') {
+      const nextBot = bots.find(
+        (b) => state.seatIds.includes(b.id) && !state.drawPouch!.drawnIds.includes(b.id)
+      );
+      if (nextBot) {
+        return this.onAction(state, nextBot.id, { type: 'DRAW_BALL' }, allPlayers, now);
+      }
+      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    }
+
     if (state.subPhase !== 'ACTION') {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
@@ -343,6 +380,35 @@ export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState>
 
   onAlarm(state, players, now) {
     if (now < state.phaseEndsAt) {
+      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    }
+    if (state.subPhase === 'DRAW_ORDER' && state.drawPouch) {
+      const status = advancePouchOnAlarm(state.drawPouch, state.seatIds, now);
+      state.phaseEndsAt = state.drawPouch.endsAt;
+      if (status === 'ENTERED_REVEAL') {
+        state.publicLog.push('抽球時間結束，系統已自動完成抽球並揭曉座位順序。');
+        return {
+          state,
+          finished: false,
+          nextAlarmAt: state.phaseEndsAt,
+          announcement: '全員抽球完畢，號碼球揭曉！',
+        };
+      }
+      if (status === 'FINISHED') {
+        state.seatIds = orderedSeatIdsFromPouch(state.drawPouch, state.seatIds);
+        state.currentSeatIndex = 0;
+        state.drawPouch = null;
+        state.subPhase = 'ACTION';
+        state.phaseEndsAt = now + 60000;
+        const firstName = players.find((p) => p.id === state.seatIds[0])?.name ?? '玩家';
+        state.publicLog.push(`座位順序已決定，由 ${firstName}（1 號座位）先手開始順時針行動。`);
+        return {
+          state,
+          finished: false,
+          nextAlarmAt: state.phaseEndsAt,
+          announcement: `座位順序已定，由 ${firstName}（1 號座位）先手行動。`,
+        };
+      }
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
     if (state.subPhase === 'ACTION') {
@@ -375,6 +441,7 @@ export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState>
   projectPublic(state) {
     return {
       subPhase: state.subPhase,
+      drawPouch: projectPublicPouch(state.drawPouch),
       phaseEndsAt: state.phaseEndsAt,
       seatIds: state.seatIds,
       chamberCount: state.chambers.length,
@@ -393,6 +460,7 @@ export const russianRouletteCartridge: ServerGameCartridge<RussianRouletteState>
 
   projectPrivate(state, playerId) {
     return {
+      myDrawnBall: projectPrivatePouchBall(state.drawPouch, playerId),
       mySecretPoints: state.secretPoints[playerId] ?? 0,
       myNotes: (state.privateNotes[playerId] ?? []).slice(-6),
       myTimeline: state.turnLog.slice(-24).map((e) => maskLogEntryForViewer(e, playerId)),

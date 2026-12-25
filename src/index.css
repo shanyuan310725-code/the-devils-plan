@@ -11614,3 +11614,478 @@ button:disabled {
     height: 42px;
   }
 }
+
+/* ==========================================================================
+   SHARED NUMBER-BALL DRAW CEREMONY (抽籤布袋 — 1:1 devilsplan.jaehan.blog)
+   Used by HIT, STAY / Wall Go 2 / Russian Roulette (and future turn-order games)
+   ========================================================================== */
+.dp-draw-stage {
+  width: 100%;
+  max-width: 1024px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dp-draw-stage[data-tv='true'] {
+  max-width: 1240px;
+}
+
+.dp-draw-top-label {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #a5a3b3;
+  letter-spacing: 0.04em;
+  padding-left: 2px;
+}
+
+.dp-draw-table {
+  width: 100%;
+  min-height: 410px;
+  padding: 26px 24px 28px;
+  border-radius: 14px;
+  border: 3px solid #727280;
+  background: radial-gradient(
+    ellipse at 50% 42%,
+    #4c368e 0%,
+    #312162 56%,
+    #1c133a 100%
+  );
+  box-shadow:
+    inset 0 0 42px rgba(8, 5, 22, 0.55),
+    0 18px 46px rgba(0, 0, 0, 0.52);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+}
+
+.dp-draw-stage[data-theme='obsidian'] .dp-draw-table {
+  border-color: rgba(214, 180, 106, 0.34);
+  background: radial-gradient(
+    ellipse at 50% 38%,
+    #25213a 0%,
+    #151322 58%,
+    #0c0b13 100%
+  );
+}
+
+.dp-draw-stage[data-tv='true'] .dp-draw-table {
+  min-height: 540px;
+  padding: 36px 36px 40px;
+  gap: 28px;
+}
+
+.dp-draw-pouch-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+@keyframes dp-pouch-idle {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(-1.5deg);
+  }
+}
+
+@keyframes dp-pouch-tap {
+  0% {
+    transform: scale(1) rotate(0deg);
+  }
+  30% {
+    transform: scale(0.92, 1.06) rotate(-7deg);
+  }
+  65% {
+    transform: scale(1.06, 0.94) rotate(5deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.dp-pouch-btn {
+  background: transparent;
+  border: none;
+  padding: 6px;
+  border-radius: 20px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.16s ease, filter 0.16s ease;
+  filter: drop-shadow(0 0 18px rgba(167, 139, 250, 0.4));
+}
+
+.dp-pouch-btn:hover:not(:disabled) {
+  transform: scale(1.05);
+  filter: drop-shadow(0 0 26px rgba(250, 204, 21, 0.55));
+}
+
+.dp-pouch-btn[data-tapped='true'] .dp-pouch-svg {
+  animation: dp-pouch-tap 0.32s ease;
+}
+
+.dp-pouch-static {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.92;
+}
+
+.dp-pouch-svg {
+  width: 124px;
+  height: 135px;
+  display: block;
+}
+
+.dp-pouch-svg[data-active='true'] {
+  animation: dp-pouch-idle 2.4s ease-in-out infinite;
+}
+
+.dp-pouch-svg-lg {
+  width: 150px;
+  height: 162px;
+}
+
+.dp-draw-prompt {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: #f5f3fa;
+  text-align: center;
+  letter-spacing: 0.04em;
+}
+
+.dp-draw-prompt[data-highlight='true'],
+.dp-draw-prompt-highlight {
+  font-size: 1.08rem;
+  color: #fde68a;
+  text-shadow: 0 0 14px rgba(250, 204, 21, 0.35);
+}
+
+.dp-draw-stage[data-tv='true'] .dp-draw-prompt {
+  font-size: 1.24rem;
+}
+
+.dp-draw-grid {
+  width: 100%;
+  max-width: 560px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.dp-draw-grid[data-count='2'] {
+  max-width: 380px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.dp-draw-stage[data-tv='true'] .dp-draw-grid {
+  max-width: 740px;
+  gap: 16px;
+}
+
+.dp-draw-card {
+  position: relative;
+  padding: 12px 12px 14px;
+  border-radius: 12px;
+  background: rgba(16, 15, 28, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.dp-draw-card[data-self='true'] {
+  border-color: rgba(167, 139, 250, 0.65);
+  box-shadow: 0 0 18px rgba(139, 92, 246, 0.28);
+}
+
+.dp-draw-card[data-first='true'] {
+  border-color: rgba(250, 204, 21, 0.78);
+  background: rgba(28, 22, 42, 0.92);
+  box-shadow: 0 0 22px rgba(250, 204, 21, 0.25);
+}
+
+.dp-draw-card-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dp-draw-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+}
+
+.dp-draw-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #efedf7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dp-draw-stage[data-tv='true'] .dp-draw-name {
+  font-size: 1rem;
+}
+
+.dp-draw-ball-slot {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dp-draw-stage[data-tv='true'] .dp-draw-ball-slot {
+  height: 50px;
+}
+
+.dp-draw-empty-circle {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1.5px dashed rgba(210, 206, 232, 0.38);
+  display: inline-block;
+}
+
+.dp-draw-stage[data-tv='true'] .dp-draw-empty-circle {
+  width: 44px;
+  height: 44px;
+}
+
+/* Glossy 3D Gold Numbered Ball */
+.dp-gold-ball {
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  color: #1c1306;
+  background: radial-gradient(
+    circle at 32% 28%,
+    #fef9c3 0%,
+    #facc15 44%,
+    #ca8a04 84%,
+    #854d0e 100%
+  );
+  border: 1.5px solid rgba(254, 240, 138, 0.72);
+  box-shadow:
+    inset -2px -3px 6px rgba(113, 63, 18, 0.55),
+    0 5px 14px rgba(0, 0, 0, 0.5);
+}
+
+.dp-gold-ball-md {
+  width: 36px;
+  height: 36px;
+  font-size: 0.96rem;
+}
+
+.dp-gold-ball-lg {
+  width: 46px;
+  height: 46px;
+  font-size: 1.24rem;
+}
+
+.dp-gold-ball-xl {
+  width: 72px;
+  height: 72px;
+  font-size: 2rem;
+}
+
+/* Crimson First-Player Token (matching devilsplan.jaehan.blog hs-lead-token) */
+.dp-draw-first-token {
+  position: absolute;
+  top: -9px;
+  right: -7px;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 30%, #ef4444 0%, #b91c1c 80%);
+  border: 1.5px solid #fecaca;
+  color: #ffffff;
+  font-size: 0.76rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+}
+
+.dp-draw-first-inline {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #b91c1c;
+  border: 1px solid #fecaca;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dp-draw-timer-track {
+  width: 100%;
+  max-width: 680px;
+  margin: 2px auto 0;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.dp-draw-timer-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #a855f7 0%, #7c3aed 100%);
+  transition: width 0.1s linear;
+}
+
+/* Dedicated Handheld Controller View (TV_AND_MOBILE /r/:code) */
+.dp-draw-controller {
+  width: 100%;
+  max-width: 420px;
+  margin: 4px auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dp-draw-ctrl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+.dp-draw-title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #f5f3fa;
+}
+
+.dp-draw-progress {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #c4b5fd;
+}
+
+.dp-draw-ctrl-card {
+  padding: 24px 16px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(196, 181, 253, 0.35);
+  background: radial-gradient(
+    ellipse at 50% 35%,
+    #412c7c 0%,
+    #25184d 62%,
+    #15102b 100%
+  );
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.dp-draw-ctrl-card[data-theme='obsidian'] {
+  border-color: rgba(214, 180, 106, 0.34);
+  background: radial-gradient(
+    ellipse at 50% 35%,
+    #231f36 0%,
+    #13121e 65%,
+    #0b0a12 100%
+  );
+}
+
+.dp-draw-ctrl-picked {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 8px 0;
+}
+
+.dp-draw-ctrl-ball-title {
+  font-size: 1.15rem;
+  color: #fef08a;
+}
+
+.dp-draw-ctrl-ball-sub {
+  font-size: 0.8rem;
+  color: #c8c6dc;
+  line-height: 1.45;
+}
+
+.dp-draw-ctrl-reveal {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dp-draw-ctrl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dp-draw-ctrl-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(15, 14, 24, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.dp-draw-ctrl-row[data-self='true'] {
+  border-color: rgba(167, 139, 250, 0.65);
+}
+
+.dp-draw-ctrl-row[data-first='true'] {
+  border-color: rgba(250, 204, 21, 0.72);
+}
+
+.dp-draw-ctrl-row-right {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+@media (max-width: 560px) {
+  .dp-draw-table {
+    min-height: 360px;
+    padding: 18px 12px 20px;
+    gap: 16px;
+  }
+  .dp-pouch-svg {
+    width: 106px;
+    height: 116px;
+  }
+  .dp-draw-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .dp-draw-card {
+    padding: 10px 8px 12px;
+    gap: 8px;
+  }
+}

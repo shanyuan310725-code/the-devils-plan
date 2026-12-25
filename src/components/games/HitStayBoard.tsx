@@ -3,8 +3,13 @@ import type { PlayerProfile } from '../../../shared/types.ts';
 import { soundEngine } from '../../audio/soundEngine.ts';
 import type { GameViewProps } from './BrainMassGames.tsx';
 import { HitStayDiceCanvas } from './HitStayDiceCanvas.tsx';
+import {
+  NumberBallDrawStage,
+  type PublicDrawPouchView,
+} from './NumberBallDrawStage.tsx';
 
 type HitStaySubPhase =
+  | 'DRAW_ORDER'
   | 'ROLL_DICE'
   | 'REVEAL_ONE'
   | 'BET_1'
@@ -27,6 +32,7 @@ interface HitStayPublicView {
   limitNumber: number;
   deckRemaining: number;
   subPhase: HitStaySubPhase;
+  drawPouch?: PublicDrawPouchView | null;
   phaseStartedAt?: number;
   phaseEndsAt: number;
   seatIds: string[];
@@ -50,6 +56,7 @@ interface HitStayPublicView {
 }
 
 interface HitStayPrivateView {
+  myDrawnBall?: number | null;
   hiddenCards?: number[];
   openCards?: number[];
   mySum?: number;
@@ -205,6 +212,25 @@ export const HitStayBoard: React.FC<GameViewProps> = ({
   }, [pub?.seatIds]);
 
   if (!pub) return null;
+
+  if (pub.subPhase === 'DRAW_ORDER' && pub.drawPouch) {
+    return (
+      <NumberBallDrawStage
+        title="決定先手"
+        revealHeadline="1 號為先手"
+        accentTheme="violet"
+        seatIds={pub.seatIds}
+        players={room.players}
+        selfId={room.selfId}
+        isTv={isTv}
+        canAct={canAct}
+        controllerOnly={controllerOnly}
+        pouch={pub.drawPouch}
+        myBall={priv.myDrawnBall ?? null}
+        onDraw={() => onAction({ type: 'DRAW_BALL' })}
+      />
+    );
+  }
 
   const selfId = room.selfId;
   const selfSeated = Boolean(selfId && pub.seatIds.includes(selfId));

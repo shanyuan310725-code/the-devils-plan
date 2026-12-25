@@ -1,4 +1,13 @@
 import type { PlayerProfile } from '../../shared/types.ts';
+import {
+  advancePouchOnAlarm,
+  createDrawPouch,
+  orderedSeatIdsFromPouch,
+  projectPrivatePouchBall,
+  projectPublicPouch,
+  recordPouchDraw,
+  type DrawPouchState,
+} from './draw-pouch.ts';
 import type { GameRankEntry, ServerGameCartridge } from './types.ts';
 
 export type WallDir = 'N' | 'E' | 'S' | 'W';
@@ -32,7 +41,8 @@ export interface WallGoSetupSlot {
 }
 
 export interface WallGoState {
-  subPhase: 'SETUP' | 'PLAY' | 'REVEAL';
+  subPhase: 'DRAW_ORDER' | 'SETUP' | 'PLAY' | 'REVEAL';
+  drawPouch: DrawPouchState | null;
   phaseStartedAt: number;
   phaseEndsAt: number;
   boardSize: number; // 7
@@ -421,56 +431,33 @@ export const wallGoCartridge: ServerGameCartridge<WallGoState> = {
   id: 'wall_go',
 
   init({ players, now }) {
-    const pIds = [...players.map((p) => p.id)];
-    // Random draw order (1號, 2號 [, 3號])
-    for (let i = pIds.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [pIds[i], pIds[j]] = [pIds[j], pIds[i]];
-    }
-
+    const pIds = players.map((p) => p.id);
     const isTwoPlayer = pIds.length === 2;
     const wallBreakEnabled = !isTwoPlayer;
+    const drawPouch = createDrawPouch(pIds, now);
 
-    // Snake placement order:
-    // 2p: 1 -> 2 -> 2 -> 1 (each places 2 Squares; 2 Circles are pre-placed in X-pattern)
-    // 3p: 1 -> 2 -> 3 -> 3 -> 2 -> 1 (each places 1 Square + 1 Circle)
-    const setupOrder = [...pIds, ...[...pIds].reverse()];
-    const pieces: WallGoPiece[] = [];
     const wallBreakLeft: Record<string, number> = {};
     const territories: Record<string, { total: number; largest: number }> = {};
-
-    if (isTwoPlayer) {
-      // Exact devilsplan.jaehan.blog 2-player pre-placed Circles:
-      // Player 1 (Blue): R2C2 (1,1) & R6C6 (5,5)
-      // Player 2 (Red):  R2C6 (1,5) & R6C2 (5,1)
-      pieces.push(
-        { id: `${pIds[0]}-circle-1`, ownerId: pIds[0], kind: 'CIRCLE', r: 1, c: 1 },
-        { id: `${pIds[0]}-circle-2`, ownerId: pIds[0], kind: 'CIRCLE', r: 5, c: 5 },
-        { id: `${pIds[1]}-circle-1`, ownerId: pIds[1], kind: 'CIRCLE', r: 1, c: 5 },
-        { id: `${pIds[1]}-circle-2`, ownerId: pIds[1], kind: 'CIRCLE', r: 5, c: 1 }
-      );
-    }
-
     for (const pid of pIds) {
       wallBreakLeft[pid] = wallBreakEnabled ? 1 : 0;
       territories[pid] = { total: 0, largest: 0 };
     }
 
-    const endsAt = now + SETUP_MS;
     return {
       state: {
-        subPhase: 'SETUP',
-        phaseStartedAt: now,
-        phaseEndsAt: endsAt,
+        subPhase: 'DRAW_ORDER',
+        drawPouch,
+        phaseStartedAt: drawPouch.startedAt,
+        phaseEndsAt: drawPouch.endsAt,
         boardSize: BOARD_N,
         playerIds: pIds,
         isTwoPlayer,
         wallBreakEnabled,
-        setupOrder,
+        setupOrder: [...pIds, ...[...pIds].reverse()],
         setupCursor: 0,
         turnIndex: 0,
         turnsPlayed: 0,
-        pieces,
+        pieces: [],
         hWalls: Array.from({ length: BOARD_N - 1 }, () =>
           Array.from({ length: BOARD_N }, () => false)
         ),
@@ -488,16 +475,31 @@ export const wallGoCartridge: ServerGameCartridge<WallGoState> = {
         wallBreakLeft,
         territories,
         territoryCells: {},
-        lastActionNote: isTwoPlayer
-          ? '雙方圓棋已就位，依序自由放置 2 個方棋（本局不可破牆）。'
-          : '依抽籤順序輪流放置方棋與圓棋。',
+        lastActionNote: '遊戲開始前，請點擊抽籤布袋抽出號碼球決定遊戲順序。',
       },
       finished: false,
-      nextAlarmAt: endsAt,
+      nextAlarmAt: drawPouch.endsAt,
+      announcement: '牆壁圍棋 2 開始。請先點擊抽籤布袋抽出號碼球決定先手與順序。',
     };
   },
 
   onAction(state, playerId, action, players, now) {
+    if (state.subPhase === 'DRAW_ORDER' && String(action.type ?? '') === 'DRAW_BALL' && state.drawPouch) {
+      const enteredReveal = recordPouchDraw(state.drawPouch, playerId, state.playerIds, now);
+      state.phaseStartedAt = state.drawPouch.startedAt;
+      state.phaseEndsAt = state.drawPouch.endsAt;
+      if (enteredReveal) {
+        state.lastActionNote = '全員抽球完畢，即將揭曉順序。';
+        return {
+          state,
+          finished: false,
+          nextAlarmAt: state.phaseEndsAt,
+          announcement: '全員抽球完畢，號碼球揭曉！',
+        };
+      }
+      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    }
+
     if (state.subPhase === 'SETUP') {
       const expectedPid = state.setupOrder[state.setupCursor];
       if (playerId !== expectedPid) {
@@ -612,6 +614,16 @@ export const wallGoCartridge: ServerGameCartridge<WallGoState> = {
   },
 
   runBots(state, bots, allPlayers, now) {
+    if (state.subPhase === 'DRAW_ORDER' && state.drawPouch?.stage === 'PICKING') {
+      const nextBot = bots.find(
+        (b) => state.playerIds.includes(b.id) && !state.drawPouch!.drawnIds.includes(b.id)
+      );
+      if (nextBot) {
+        return this.onAction(state, nextBot.id, { type: 'DRAW_BALL' }, allPlayers, now);
+      }
+      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    }
+
     if (state.subPhase === 'SETUP') {
       const expectedPid = state.setupOrder[state.setupCursor];
       const bot = bots.find((b) => b.id === expectedPid);
@@ -683,6 +695,50 @@ export const wallGoCartridge: ServerGameCartridge<WallGoState> = {
     if (now < state.phaseEndsAt) {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
+    if (state.subPhase === 'DRAW_ORDER' && state.drawPouch) {
+      const status = advancePouchOnAlarm(state.drawPouch, state.playerIds, now);
+      state.phaseStartedAt = state.drawPouch.startedAt;
+      state.phaseEndsAt = state.drawPouch.endsAt;
+      if (status === 'ENTERED_REVEAL') {
+        state.lastActionNote = '抽球時間結束，系統已自動完成抽球並揭曉順序。';
+        return {
+          state,
+          finished: false,
+          nextAlarmAt: state.phaseEndsAt,
+          announcement: '全員抽球完畢，號碼球揭曉！',
+        };
+      }
+      if (status === 'FINISHED') {
+        const ordered = orderedSeatIdsFromPouch(state.drawPouch, state.playerIds);
+        state.playerIds = ordered;
+        state.setupOrder = [...ordered, ...[...ordered].reverse()];
+        state.setupCursor = 0;
+        state.turnIndex = 0;
+        state.drawPouch = null;
+        if (state.isTwoPlayer && ordered.length >= 2) {
+          state.pieces = [
+            { id: `${ordered[0]}-circle-1`, ownerId: ordered[0], kind: 'CIRCLE', r: 1, c: 1 },
+            { id: `${ordered[0]}-circle-2`, ownerId: ordered[0], kind: 'CIRCLE', r: 5, c: 5 },
+            { id: `${ordered[1]}-circle-1`, ownerId: ordered[1], kind: 'CIRCLE', r: 1, c: 5 },
+            { id: `${ordered[1]}-circle-2`, ownerId: ordered[1], kind: 'CIRCLE', r: 5, c: 1 },
+          ];
+        }
+        state.subPhase = 'SETUP';
+        state.phaseStartedAt = now;
+        state.phaseEndsAt = now + SETUP_MS;
+        state.lastActionNote = state.isTwoPlayer
+          ? '雙方圓棋已就位，依抽籤順序自由放置 2 個方棋（本局不可破牆）。'
+          : '依抽籤順序輪流放置方棋與圓棋。';
+        const firstName = players.find((p) => p.id === ordered[0])?.name ?? '參賽者';
+        return {
+          state,
+          finished: false,
+          nextAlarmAt: state.phaseEndsAt,
+          announcement: `由 ${firstName}（1 號）擔任先手，請依序放置起始棋子。`,
+        };
+      }
+      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    }
     if (state.subPhase === 'SETUP') {
       const expectedPid = state.setupOrder[state.setupCursor];
       const fakeBot = players.find((p) => p.id === expectedPid);
@@ -721,6 +777,7 @@ export const wallGoCartridge: ServerGameCartridge<WallGoState> = {
 
     return {
       subPhase: state.subPhase,
+      drawPouch: projectPublicPouch(state.drawPouch),
       phaseStartedAt: state.phaseStartedAt,
       phaseEndsAt: state.phaseEndsAt,
       boardSize: state.boardSize,
@@ -768,6 +825,7 @@ export const wallGoCartridge: ServerGameCartridge<WallGoState> = {
       }
     }
     return {
+      myDrawnBall: projectPrivatePouchBall(state.drawPouch, playerId),
       setupTray: getSetupTray(state, playerId),
       unplacedKinds: getUnplacedKinds(state, playerId),
       legalMoves,

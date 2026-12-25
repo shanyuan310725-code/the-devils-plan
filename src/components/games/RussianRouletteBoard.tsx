@@ -3,6 +3,10 @@ import { Bot, ChevronDown, ChevronUp, Coins, Flag, Lock, X } from 'lucide-react'
 import type { ProjectedRoomView } from '../../../shared/types.ts';
 import { soundEngine } from '../../audio/soundEngine.ts';
 import type { GameViewProps } from './BrainMassGames.tsx';
+import {
+  NumberBallDrawStage,
+  type PublicDrawPouchView,
+} from './NumberBallDrawStage.tsx';
 
 interface RouletteLogEntry {
   id: number;
@@ -26,7 +30,8 @@ interface RouletteLogEntry {
 }
 
 interface RussianRoulettePublicView {
-  subPhase: 'ACTION' | 'FIRING';
+  subPhase: 'DRAW_ORDER' | 'ACTION' | 'FIRING';
+  drawPouch?: PublicDrawPouchView | null;
   phaseEndsAt: number;
   seatIds: string[];
   chamberCount: number;
@@ -42,6 +47,7 @@ interface RussianRoulettePublicView {
 }
 
 interface RussianRoulettePrivateView {
+  myDrawnBall?: number | null;
   mySecretPoints?: number;
   myNotes?: string[];
   myTimeline?: RouletteLogEntry[];
@@ -1164,6 +1170,25 @@ export const RussianRouletteBoard: React.FC<GameViewProps> = ({
   const pub = room.gamePublicView as RussianRoulettePublicView | null;
   const priv = (room.gamePrivateView ?? {}) as RussianRoulettePrivateView;
   if (!pub) return null;
+
+  if (pub.subPhase === 'DRAW_ORDER' && pub.drawPouch) {
+    return (
+      <NumberBallDrawStage
+        title="決定座位"
+        revealHeadline="1 號座位為先手"
+        accentTheme="obsidian"
+        seatIds={pub.seatIds}
+        players={room.players}
+        selfId={room.selfId}
+        isTv={isTv}
+        canAct={canAct}
+        controllerOnly={controllerOnly}
+        pouch={pub.drawPouch}
+        myBall={priv.myDrawnBall ?? null}
+        onDraw={() => onAction({ type: 'DRAW_BALL' })}
+      />
+    );
+  }
 
   return (
     <RussianRouletteInner

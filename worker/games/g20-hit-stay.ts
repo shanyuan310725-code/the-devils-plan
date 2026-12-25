@@ -1,7 +1,17 @@
 import type { PlayerProfile } from '../../shared/types.ts';
+import {
+  advancePouchOnAlarm,
+  createDrawPouch,
+  orderedSeatIdsFromPouch,
+  projectPrivatePouchBall,
+  projectPublicPouch,
+  recordPouchDraw,
+  type DrawPouchState,
+} from './draw-pouch.ts';
 import type { GameRankEntry, ServerGameCartridge } from './types.ts';
 
 export type HitStaySubPhase =
+  | 'DRAW_ORDER'
   | 'ROLL_DICE'
   | 'REVEAL_ONE'
   | 'BET_1'
@@ -24,6 +34,7 @@ export interface HitStayState {
   limitNumber: number;
   deck: number[];
   subPhase: HitStaySubPhase;
+  drawPouch: DrawPouchState | null;
   phaseStartedAt: number;
   phaseEndsAt: number;
   seatIds: string[];
@@ -487,18 +498,19 @@ export const hitStayCartridge: ServerGameCartridge<HitStayState> = {
       chips[p.id] = STARTING_CHIPS;
     }
 
-    const firstPlayerIndex = seatIds.length > 0 ? Math.floor(Math.random() * seatIds.length) : 0;
+    const drawPouch = createDrawPouch(seatIds, now);
     const state: HitStayState = {
       round: 1,
       maxRounds: MAX_ROUNDS,
       ante: 1,
       limitNumber: 8,
       deck: [],
-      subPhase: 'REVEAL_ONE',
-      phaseStartedAt: now,
-      phaseEndsAt: now + REVEAL_MS,
+      subPhase: 'DRAW_ORDER',
+      drawPouch,
+      phaseStartedAt: drawPouch.startedAt,
+      phaseEndsAt: drawPouch.endsAt,
       seatIds,
-      firstPlayerIndex,
+      firstPlayerIndex: 0,
       activePlayerId: null,
       pot: 0,
       currentBet: 0,
@@ -515,21 +527,35 @@ export const hitStayCartridge: ServerGameCartridge<HitStayState> = {
       hiddenCards: {},
       openCards: {},
       showdown: null,
-      actionLog: [],
+      actionLog: ['遊戲開始前，請點擊抽籤布袋抽出號碼球決定先手與座位順序。'],
     };
-
-    startRound(state, now);
 
     return {
       state,
       finished: false,
       nextAlarmAt: state.phaseEndsAt,
-      announcement: `HIT, STAY 開始。每人持有 ${STARTING_CHIPS} 枚籌碼，正在擲出八面骰決定第 1 回合極限數字。`,
+      announcement: `HIT, STAY 開始。每人持有 ${STARTING_CHIPS} 枚籌碼，請先點擊布袋抽出號碼球決定先手。`,
     };
   },
 
   onAction(state, playerId, action, players, now) {
     const type = String(action.type ?? '');
+
+    if (state.subPhase === 'DRAW_ORDER' && type === 'DRAW_BALL' && state.drawPouch) {
+      const enteredReveal = recordPouchDraw(state.drawPouch, playerId, state.seatIds, now);
+      state.phaseStartedAt = state.drawPouch.startedAt;
+      state.phaseEndsAt = state.drawPouch.endsAt;
+      if (enteredReveal) {
+        appendLog(state, '全員抽球完畢，即將揭曉號碼球順序。');
+        return {
+          state,
+          finished: false,
+          nextAlarmAt: state.phaseEndsAt,
+          announcement: '全員抽球完畢，號碼球揭曉！',
+        };
+      }
+      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    }
 
     if (state.subPhase === 'REVEAL_ONE' && type === 'REVEAL_CARD') {
       const cardIndex = Number(action.cardIndex ?? 0);
@@ -657,6 +683,16 @@ export const hitStayCartridge: ServerGameCartridge<HitStayState> = {
   },
 
   runBots(state, bots, allPlayers, now) {
+    if (state.subPhase === 'DRAW_ORDER' && state.drawPouch?.stage === 'PICKING') {
+      const nextBot = bots.find(
+        (b) => state.seatIds.includes(b.id) && !state.drawPouch!.drawnIds.includes(b.id)
+      );
+      if (nextBot) {
+        return this.onAction(state, nextBot.id, { type: 'DRAW_BALL' }, allPlayers, now);
+      }
+      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    }
+
     if (state.subPhase === 'REVEAL_ONE') {
       const alive = getAliveIds(state);
       for (const bot of bots) {
@@ -743,6 +779,34 @@ export const hitStayCartridge: ServerGameCartridge<HitStayState> = {
 
   onAlarm(state, players, now) {
     if (now < state.phaseEndsAt) {
+      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    }
+
+    if (state.subPhase === 'DRAW_ORDER' && state.drawPouch) {
+      const status = advancePouchOnAlarm(state.drawPouch, state.seatIds, now);
+      state.phaseStartedAt = state.drawPouch.startedAt;
+      state.phaseEndsAt = state.drawPouch.endsAt;
+      if (status === 'ENTERED_REVEAL') {
+        appendLog(state, '抽球時間結束，系統已自動完成抽球並揭曉順序。');
+        return {
+          state,
+          finished: false,
+          nextAlarmAt: state.phaseEndsAt,
+          announcement: '全員抽球完畢，號碼球揭曉！',
+        };
+      }
+      if (status === 'FINISHED') {
+        state.seatIds = orderedSeatIdsFromPouch(state.drawPouch, state.seatIds);
+        state.firstPlayerIndex = 0;
+        state.drawPouch = null;
+        startRound(state, now);
+        return {
+          state,
+          finished: false,
+          nextAlarmAt: state.phaseEndsAt,
+          announcement: `由 ${playerName(players, state.seatIds[0])}（1 號）擔任先手，正在擲出八面骰決定第 1 回合極限數字。`,
+        };
+      }
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
 
@@ -843,6 +907,7 @@ export const hitStayCartridge: ServerGameCartridge<HitStayState> = {
       limitNumber: state.limitNumber,
       deckRemaining: state.deck.length,
       subPhase: state.subPhase,
+      drawPouch: projectPublicPouch(state.drawPouch),
       phaseStartedAt: state.phaseStartedAt,
       phaseEndsAt: state.phaseEndsAt,
       seatIds: state.seatIds,
@@ -879,6 +944,7 @@ export const hitStayCartridge: ServerGameCartridge<HitStayState> = {
     const maxRaise = inBet ? Math.max(0, cap - state.currentBet) : 0;
 
     return {
+      myDrawnBall: projectPrivatePouchBall(state.drawPouch, playerId),
       hiddenCards,
       openCards,
       mySum: handSum(state, playerId),
