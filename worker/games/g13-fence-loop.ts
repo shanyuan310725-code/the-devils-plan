@@ -69,7 +69,7 @@ function isSimpleRegion(inside: boolean[][], size: number): boolean {
     }
   }
 
-  if (insideCount < 4 || insideCount > size * size - 4) return false;
+  if (insideCount < 6 || insideCount > size * size - 6) return false;
 
   // 1. Disallow 2x2 diagonal checkerboards (prevents degree-4 vertices)
   for (let r = 0; r < size - 1; r++) {
@@ -95,7 +95,7 @@ function isSimpleRegion(inside: boolean[][], size: number): boolean {
   ];
 
   while (qIn.length > 0) {
-    const [r, c] = qIn.shift()!;
+    const [r, c] = qIn.pop()!;
     visitedIn += 1;
     for (const [dr, dc] of dirs) {
       const nr = r + dr;
@@ -122,7 +122,7 @@ function isSimpleRegion(inside: boolean[][], size: number): boolean {
 
   let visitedOut = 0;
   while (qOut.length > 0) {
-    const [r, c] = qOut.shift()!;
+    const [r, c] = qOut.pop()!;
     visitedOut += 1;
     for (const [dr, dc] of dirs) {
       const nr = r + dr;
@@ -162,6 +162,186 @@ function extractBoundaryEdges(
   }
 
   return { hEdges, vEdges };
+}
+
+/**
+ * Exact Slitherlink solution counter (Jordan Curve duality on cell inside/outside).
+ * Every simple closed loop on an N×N dot-grid corresponds 1-to-1 to a non-empty,
+ * 4-connected interior cell set with no holes and no 2×2 diagonal checkerboards.
+ * Stops early once `limit` valid solutions are found (default 2 for strict uniqueness).
+ */
+export function countFenceSolutions(clues: (number | null)[][], limit = 2): number {
+  const size = clues.length;
+  const total = size * size;
+  const clueFlat = new Int8Array(total);
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      const v = clues[r][c];
+      clueFlat[r * size + c] = v === null ? -1 : v;
+    }
+  }
+
+  const grid = new Int8Array(total).fill(-1);
+  const seen = new Uint8Array(total);
+  const stack = new Int8Array(total);
+  let found = 0;
+
+  function checkClue(r: number, c: number): boolean {
+    if (r < 0 || r >= size || c < 0 || c >= size) return true;
+    const idx = r * size + c;
+    const cl = clueFlat[idx];
+    if (cl === -1) return true;
+    const me = grid[idx];
+    if (me === -1) return true;
+
+    let diff = 0;
+    let unk = 0;
+    const u = r > 0 ? grid[idx - size] : 0;
+    if (u === -1) unk++;
+    else if (u !== me) diff++;
+    const d = r + 1 < size ? grid[idx + size] : 0;
+    if (d === -1) unk++;
+    else if (d !== me) diff++;
+    const l = c > 0 ? grid[idx - 1] : 0;
+    if (l === -1) unk++;
+    else if (l !== me) diff++;
+    const ri = c + 1 < size ? grid[idx + 1] : 0;
+    if (ri === -1) unk++;
+    else if (ri !== me) diff++;
+
+    return diff <= cl && diff + unk >= cl;
+  }
+
+  function isSimpleLoopFlat(): boolean {
+    let insideCount = 0;
+    let firstIn = -1;
+    for (let i = 0; i < total; i++) {
+      if (grid[i] === 1) {
+        insideCount++;
+        if (firstIn === -1) firstIn = i;
+      }
+    }
+    if (insideCount === 0) return false;
+
+    seen.fill(0);
+    let sp = 0;
+    stack[sp++] = firstIn;
+    seen[firstIn] = 1;
+    let vIn = 0;
+    while (sp > 0) {
+      const cur = stack[--sp];
+      vIn++;
+      const r = (cur / size) | 0;
+      const c = cur % size;
+      if (r > 0) {
+        const n = cur - size;
+        if (grid[n] === 1 && !seen[n]) {
+          seen[n] = 1;
+          stack[sp++] = n;
+        }
+      }
+      if (r + 1 < size) {
+        const n = cur + size;
+        if (grid[n] === 1 && !seen[n]) {
+          seen[n] = 1;
+          stack[sp++] = n;
+        }
+      }
+      if (c > 0) {
+        const n = cur - 1;
+        if (grid[n] === 1 && !seen[n]) {
+          seen[n] = 1;
+          stack[sp++] = n;
+        }
+      }
+      if (c + 1 < size) {
+        const n = cur + 1;
+        if (grid[n] === 1 && !seen[n]) {
+          seen[n] = 1;
+          stack[sp++] = n;
+        }
+      }
+    }
+    if (vIn !== insideCount) return false;
+
+    seen.fill(0);
+    sp = 0;
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        if (r === 0 || r === size - 1 || c === 0 || c === size - 1) {
+          const i = r * size + c;
+          if (grid[i] === 0 && !seen[i]) {
+            seen[i] = 1;
+            stack[sp++] = i;
+          }
+        }
+      }
+    }
+    let vOut = 0;
+    while (sp > 0) {
+      const cur = stack[--sp];
+      vOut++;
+      const r = (cur / size) | 0;
+      const c = cur % size;
+      if (r > 0) {
+        const n = cur - size;
+        if (grid[n] === 0 && !seen[n]) {
+          seen[n] = 1;
+          stack[sp++] = n;
+        }
+      }
+      if (r + 1 < size) {
+        const n = cur + size;
+        if (grid[n] === 0 && !seen[n]) {
+          seen[n] = 1;
+          stack[sp++] = n;
+        }
+      }
+      if (c > 0) {
+        const n = cur - 1;
+        if (grid[n] === 0 && !seen[n]) {
+          seen[n] = 1;
+          stack[sp++] = n;
+        }
+      }
+      if (c + 1 < size) {
+        const n = cur + 1;
+        if (grid[n] === 0 && !seen[n]) {
+          seen[n] = 1;
+          stack[sp++] = n;
+        }
+      }
+    }
+    return vOut === total - insideCount;
+  }
+
+  function dfs(idx: number) {
+    if (found >= limit) return;
+    if (idx === total) {
+      if (isSimpleLoopFlat()) found++;
+      return;
+    }
+    const r = (idx / size) | 0;
+    const c = idx % size;
+    for (let val = 0; val <= 1; val++) {
+      grid[idx] = val;
+      let ok = true;
+      if (r > 0 && c > 0) {
+        const a = grid[idx - size - 1];
+        const b = grid[idx - size];
+        const d = grid[idx - 1];
+        if (a === val && b === d && a !== b) ok = false;
+      }
+      if (ok && checkClue(r, c) && checkClue(r - 1, c) && checkClue(r, c - 1)) {
+        dfs(idx + 1);
+      }
+      grid[idx] = -1;
+      if (found >= limit) return;
+    }
+  }
+
+  dfs(0);
+  return found;
 }
 
 export function validateFenceLoop(
@@ -272,79 +452,169 @@ export function validateFenceLoop(
   return { valid: true };
 }
 
+function hasStartingHook(clues: (number | null)[][]): boolean {
+  const n = clues.length;
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      const v = clues[r][c];
+      if (v === 3 || v === 0) return true;
+      if (v === 2 && (r === 0 || r === n - 1) && (c === 0 || c === n - 1)) return true;
+    }
+  }
+  return false;
+}
+
+// Verified unique-solution minimal 5x5 fallback (11 clues, 24 edges, 0 redundant clues)
+const FALLBACK_5X5_INSIDE: boolean[][] = [
+  [false, false, false, true, false],
+  [true, true, false, true, false],
+  [true, false, false, true, false],
+  [true, true, true, true, false],
+  [true, true, true, false, false],
+];
+const FALLBACK_5X5_CLUES: (number | null)[][] = [
+  [null, null, 1, null, 1],
+  [2, 3, null, null, null],
+  [null, 3, 2, 2, null],
+  [null, null, null, null, 1],
+  [2, 1, 2, null, null],
+];
+
 function generateFencePuzzle(size: number): {
   clues: (number | null)[][];
   solutionH: boolean[][];
   solutionV: boolean[][];
 } {
-  let bestInside = createBoolGrid(size, size, false);
-  let bestScore = -1;
+  let fallbackCandidate: {
+    clues: (number | null)[][];
+    solutionH: boolean[][];
+    solutionV: boolean[][];
+  } | null = null;
 
-  for (let attempt = 0; attempt < 8; attempt++) {
-    const inside = createBoolGrid(size, size, false);
-    const rectH = Math.random() < 0.5 ? 2 : 3;
-    const rectW = Math.random() < 0.5 ? 2 : 3;
-    const startR = Math.floor(Math.random() * (size - rectH + 1));
-    const startC = Math.floor(Math.random() * (size - rectW + 1));
-    for (let r = startR; r < startR + rectH; r++) {
-      for (let c = startC; c < startC + rectW; c++) {
-        inside[r][c] = true;
+  for (let outer = 0; outer < 24; outer++) {
+    // 1. Build a rich, winding simple closed loop spanning >= 4 rows and >= 4 cols
+    let bestInside: boolean[][] | null = null;
+    let bestEdges = -1;
+
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const inside = createBoolGrid(size, size, false);
+      const startR = Math.floor(Math.random() * Math.max(1, size - 2));
+      const startC = Math.floor(Math.random() * Math.max(1, size - 2));
+      for (let r = startR; r < Math.min(size, startR + 3); r++) {
+        for (let c = startC; c < Math.min(size, startC + 3); c++) {
+          inside[r][c] = true;
+        }
       }
-    }
 
-    // Randomly grow or carve cells while preserving single simple loop invariant
-    for (let step = 0; step < 36; step++) {
-      const r = Math.floor(Math.random() * size);
-      const c = Math.floor(Math.random() * size);
-      inside[r][c] = !inside[r][c];
-      if (!isSimpleRegion(inside, size)) {
+      // Randomly grow or carve cells while preserving single simple loop invariant
+      for (let step = 0; step < 50; step++) {
+        const r = Math.floor(Math.random() * size);
+        const c = Math.floor(Math.random() * size);
         inside[r][c] = !inside[r][c];
+        if (!isSimpleRegion(inside, size)) {
+          inside[r][c] = !inside[r][c];
+        }
+      }
+
+      let minR = size;
+      let maxR = -1;
+      let minC = size;
+      let maxC = -1;
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (inside[r][c]) {
+            if (r < minR) minR = r;
+            if (r > maxR) maxR = r;
+            if (c < minC) minC = c;
+            if (c > maxC) maxC = c;
+          }
+        }
+      }
+      if (maxR - minR < 3 || maxC - minC < 3) continue;
+
+      const { hEdges, vEdges } = extractBoundaryEdges(inside, size);
+      let edgeCount = 0;
+      for (const row of hEdges) for (const e of row) if (e) edgeCount++;
+      for (const row of vEdges) for (const e of row) if (e) edgeCount++;
+      if (edgeCount > bestEdges) {
+        bestEdges = edgeCount;
+        bestInside = inside;
+      }
+      if (edgeCount >= 22) break;
+    }
+
+    if (!bestInside || bestEdges < 18) continue;
+
+    const { hEdges: solutionH, vEdges: solutionV } = extractBoundaryEdges(bestInside, size);
+    const clues: (number | null)[][] = Array.from({ length: size }, (_, r) =>
+      Array.from({ length: size }, (_, c) => {
+        return (
+          (solutionH[r][c] ? 1 : 0) +
+          (solutionH[r + 1][c] ? 1 : 0) +
+          (solutionV[r][c] ? 1 : 0) +
+          (solutionV[r][c + 1] ? 1 : 0)
+        );
+      })
+    );
+
+    // 2. Irreducible minimal-clue digging with exact Slitherlink uniqueness solver:
+    // Every removed clue is verified to preserve EXACTLY 1 valid loop.
+    // Gently try dropping 0-clues slightly earlier to avoid cluttered dead-zero walls.
+    const order: Array<{ r: number; c: number; sortKey: number }> = [];
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        const val = clues[r][c]!;
+        const bias = val === 0 ? -0.35 : 0;
+        order.push({ r, c, sortKey: Math.random() + bias });
+      }
+    }
+    order.sort((a, b) => a.sortKey - b.sortKey);
+
+    for (const { r, c } of order) {
+      const saved = clues[r][c];
+      clues[r][c] = null;
+      if (countFenceSolutions(clues, 2) !== 1) {
+        clues[r][c] = saved;
       }
     }
 
-    const { hEdges, vEdges } = extractBoundaryEdges(inside, size);
-    const edgeCount =
-      hEdges.flat().filter(Boolean).length + vEdges.flat().filter(Boolean).length;
-    if (edgeCount > bestScore) {
-      bestScore = edgeCount;
-      bestInside = inside;
+    // Hard verification: solution is valid & strictly unique
+    if (
+      !validateFenceLoop(clues, solutionH, solutionV).valid ||
+      countFenceSolutions(clues, 2) !== 1
+    ) {
+      continue;
     }
-    if (edgeCount >= 16) break;
-  }
 
-  const { hEdges: solutionH, vEdges: solutionV } = extractBoundaryEdges(bestInside, size);
-  const fullCounts: number[][] = Array.from({ length: size }, (_, r) =>
-    Array.from({ length: size }, (_, c) => {
-      return (
-        (solutionH[r][c] ? 1 : 0) +
-        (solutionH[r + 1][c] ? 1 : 0) +
-        (solutionV[r][c] ? 1 : 0) +
-        (solutionV[r][c + 1] ? 1 : 0)
-      );
-    })
-  );
+    if (!fallbackCandidate) {
+      fallbackCandidate = { clues, solutionH, solutionV };
+    }
 
-  // Reveal ~60% (15-16) of cells, prioritizing informative 3s and 0s
-  const cells: Array<{ r: number; c: number; priority: number }> = [];
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) {
-      const val = fullCounts[r][c];
-      const bonus = val === 3 || val === 0 ? 0.35 : 0;
-      cells.push({ r, c, priority: Math.random() + bonus });
+    let clueCount = 0;
+    let zeroCount = 0;
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        if (clues[r][c] !== null) {
+          clueCount++;
+          if (clues[r][c] === 0) zeroCount++;
+        }
+      }
+    }
+
+    // Match devilsplan.jaehan.blog Easy 5x5 quality band (8-14 minimal clues, crisp starting hook)
+    if (clueCount >= 8 && clueCount <= 14 && zeroCount <= 4 && hasStartingHook(clues)) {
+      return { clues, solutionH, solutionV };
     }
   }
-  cells.sort((a, b) => b.priority - a.priority);
 
-  const revealCount = Math.round(size * size * (0.58 + Math.random() * 0.06));
-  const clues: (number | null)[][] = Array.from({ length: size }, () =>
-    Array.from({ length: size }, () => null)
-  );
-  for (let i = 0; i < revealCount; i++) {
-    const { r, c } = cells[i];
-    clues[r][c] = fullCounts[r][c];
-  }
+  if (fallbackCandidate) return fallbackCandidate;
 
-  return { clues, solutionH, solutionV };
+  const fb = extractBoundaryEdges(FALLBACK_5X5_INSIDE, size);
+  return {
+    clues: FALLBACK_5X5_CLUES.map((row) => [...row]),
+    solutionH: fb.hEdges,
+    solutionV: fb.vEdges,
+  };
 }
 
 function createBotPlans(players: PlayerProfile[], now: number): Record<string, BotFencePlan> {

@@ -691,8 +691,8 @@ const FenceMiniBoard: React.FC<{
     {[
       { x: 50, y: 55, v: '3' },
       { x: 82, y: 55, v: '2' },
-      { x: 82, y: 87, v: '1' },
-      { x: 114, y: 119, v: '2' },
+      { x: 82, y: 87, v: '2' },
+      { x: 114, y: 119, v: '3' },
     ].map((c, idx) => (
       <g key={idx}>
         <text x={c.x} y={c.y} textAnchor="middle" fill={showChecks ? '#22c55e' : '#f5f3fa'} fontSize="14" fontWeight="900">
