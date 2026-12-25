@@ -12926,3 +12926,228 @@ button:disabled {
     gap: 8px;
   }
 }
+
+/* ============================================================================
+   PARTY FOUNDATION: 3-Channel Audio Mixer, AI Takeover Roster & Pause Overlay
+   ============================================================================ */
+.dp-audio-mixer {
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: rgba(16, 16, 25, 0.85);
+  border: 1px solid #2b2a3c;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dp-mixer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dp-mixer-mute-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid #353449;
+  background: #201f2d;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dp-mixer-mute-pill[data-muted='true'] {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+}
+
+.dp-mixer-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 8px;
+}
+
+.dp-mixer-row[data-off='true'] {
+  opacity: 0.52;
+}
+
+.dp-mixer-ch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid #323146;
+  background: #1d1c29;
+  color: var(--text-primary);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dp-mixer-ch-btn:hover {
+  border-color: #8b5cf6;
+}
+
+.dp-mixer-slider {
+  width: 100%;
+  accent-color: #8b5cf6;
+  cursor: pointer;
+  margin: 0;
+}
+
+.dp-mixer-pct {
+  font-size: 0.7rem;
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+/* Mid-game AI Takeover & Host Transfer Roster */
+.dp-host-roster-box {
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: rgba(16, 16, 25, 0.85);
+  border: 1px solid #2b2a3c;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.dp-host-roster-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.dp-host-roster-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(25, 25, 36, 0.85);
+  border: 1px solid #2e2e40;
+}
+
+.dp-host-roster-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dp-host-roster-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.dp-host-roster-dot[data-state='on'] {
+  background: #10b981;
+}
+
+.dp-host-roster-dot[data-state='off'] {
+  background: #ef4444;
+}
+
+.dp-host-roster-dot[data-state='bot'] {
+  background: #a78bfa;
+}
+
+.dp-host-roster-name {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 82px;
+}
+
+.dp-host-roster-tag {
+  font-size: 0.66rem;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.dp-host-roster-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.dp-mini-op-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid #39384e;
+  background: #232232;
+  color: var(--text-primary);
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dp-mini-op-btn[data-active='true'] {
+  border-color: rgba(139, 92, 246, 0.65);
+  background: rgba(139, 92, 246, 0.22);
+  color: #ddd6fe;
+}
+
+/* Atmospheric Pause Overlay */
+.dp-pause-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(6, 6, 12, 0.76);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.dp-pause-card {
+  width: 100%;
+  max-width: 390px;
+  padding: 26px 24px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #1b1929 0%, #12111b 100%);
+  border: 1.5px solid rgba(214, 180, 106, 0.5);
+  box-shadow: 0 0 42px rgba(214, 180, 106, 0.16), 0 24px 56px rgba(0, 0, 0, 0.75);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.dp-pause-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 999px;
+  background: rgba(214, 180, 106, 0.14);
+  border: 1px solid rgba(214, 180, 106, 0.45);
+  color: var(--gold-300);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 2px;
+}
+

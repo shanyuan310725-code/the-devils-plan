@@ -68,6 +68,9 @@ interface InternalRoomState {
   pendingMainDispatch?: ReturnType<typeof dispatchGameByPlayerCount> | null;
   recentEmotes: EmoteEvent[];
   phaseReadyIds: string[];
+  paused: boolean;
+  pausedAt: number | null;
+  pausedByName: string | null;
   announcement: string | null;
 }
 
@@ -75,6 +78,95 @@ interface InternalRoomState {
 function computeNarrationDurationMs(text: string, minMs = 8500, maxMs = 14000): number {
   const cleanLen = text.replace(/\s+/g, '').length;
   return Math.min(maxMs, Math.max(minMs, 2600 + cleanLen * 260));
+}
+
+const TIMESTAMP_KEY_RE = /(?:EndsAt|StartedAt)$|^(?:endsAt|startedAt)$/;
+const ENDS_AT_KEY_RE = /(?:EndsAt|^endsAt)$/;
+const EPOCH_FLOOR_MS = 1_700_000_000_000;
+
+/** Recursively shift all epoch timestamp fields inside a cartridge state when resuming from pause */
+function shiftTimestamps(node: unknown, deltaMs: number): void {
+  if (!node || typeof node !== 'object' || deltaMs === 0) return;
+  if (Array.isArray(node)) {
+    for (const item of node) shiftTimestamps(item, deltaMs);
+    return;
+  }
+  const rec = node as Record<string, unknown>;
+  for (const key of Object.keys(rec)) {
+    const val = rec[key];
+    if (typeof val === 'number' && val > EPOCH_FLOOR_MS && TIMESTAMP_KEY_RE.test(key)) {
+      rec[key] = val + deltaMs;
+    } else if (val && typeof val === 'object') {
+      shiftTimestamps(val, deltaMs);
+    }
+  }
+}
+
+/** Collect all existing future *EndsAt timestamps before a cartridge step */
+function collectFutureEndsAt(node: unknown, out: Set<number>): void {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const item of node) collectFutureEndsAt(item, out);
+    return;
+  }
+  const rec = node as Record<string, unknown>;
+  for (const key of Object.keys(rec)) {
+    const val = rec[key];
+    if (typeof val === 'number' && val > EPOCH_FLOOR_MS && ENDS_AT_KEY_RE.test(key)) {
+      out.add(val);
+    } else if (val && typeof val === 'object') {
+      collectFutureEndsAt(val, out);
+    }
+  }
+}
+
+/**
+ * Scale newly-issued interactive thinking timers (>= 8s) by room.settings.timerScale
+ * while preserving short 2-6s cinematic ceremonies (dice roll, reveal, draw pouch).
+ */
+function scaleCartridgeTransition(
+  state: unknown,
+  nextAlarmAt: number | null | undefined,
+  now: number,
+  scale: number,
+  beforeSet: Set<number>
+): number | null | undefined {
+  if (scale === 1) return nextAlarmAt;
+
+  const scaleNode = (node: unknown) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const item of node) scaleNode(item);
+      return;
+    }
+    const rec = node as Record<string, unknown>;
+    for (const key of Object.keys(rec)) {
+      const val = rec[key];
+      if (
+        typeof val === 'number' &&
+        val > EPOCH_FLOOR_MS &&
+        ENDS_AT_KEY_RE.test(key) &&
+        !beforeSet.has(val)
+      ) {
+        const dur = val - now;
+        if (dur >= 8000) {
+          rec[key] = now + Math.round(dur * scale);
+        }
+      } else if (val && typeof val === 'object') {
+        scaleNode(val);
+      }
+    }
+  };
+
+  scaleNode(state);
+
+  if (typeof nextAlarmAt === 'number' && !beforeSet.has(nextAlarmAt)) {
+    const dur = nextAlarmAt - now;
+    if (dur >= 8000) {
+      return now + Math.round(dur * scale);
+    }
+  }
+  return nextAlarmAt;
 }
 
 const TEAM_PALETTE = [
@@ -107,6 +199,7 @@ function createDefaultState(roomCode = ''): InternalRoomState {
       format: 'SURVIVAL_CAMPAIGN',
       eliminationMode: 'CLASSIC',
       durationMinutes: 60,
+      timerScale: 1,
       startingPieces: 2,
       rewardLabel: '最終優勝者',
       quickGameId: DEFAULT_PLAYABLE_GAME_ID,
@@ -131,6 +224,9 @@ function createDefaultState(roomCode = ''): InternalRoomState {
     pendingMainDispatch: null,
     recentEmotes: [],
     phaseReadyIds: [],
+    paused: false,
+    pausedAt: null,
+    pausedByName: null,
     announcement: null,
   };
 }
@@ -148,11 +244,42 @@ export class RoomDurableObject extends DurableObject {
     return [];
   }
 
+  private reconcilePhaseReady(room: InternalRoomState): void {
+    const eligibleIds = this.getEligibleReadyIds(room);
+    const humanEligible = eligibleIds.filter((id) => {
+      const pl = room.players.find((p) => p.id === id);
+      return Boolean(pl && !pl.isBot);
+    });
+    const allHumansReady =
+      humanEligible.length === 0 ||
+      humanEligible.every((id) => (room.phaseReadyIds ?? []).includes(id));
+
+    if (room.phase === 'MATCH_TUTORIAL') {
+      if (allHumansReady) {
+        const now = Date.now();
+        room.timer = {
+          startedAt: now,
+          endsAt: now + 2200,
+          label: '全員就緒 · 即將開賽',
+        };
+      } else {
+        room.timer = null;
+      }
+    } else if (room.phase === 'MATCH_RESULT') {
+      if (allHumansReady) {
+        this.advancePhaseOnHostOrTimeout(room, false);
+      }
+    }
+  }
+
   private async loadRoom(): Promise<InternalRoomState> {
     if (this.room) return this.room;
     const saved = await this.ctx.storage.get<InternalRoomState>('room_state');
     this.room = saved ?? createDefaultState();
     this.room.phaseReadyIds ??= [];
+    this.room.paused ??= false;
+    this.room.pausedAt ??= null;
+    this.room.pausedByName ??= null;
     return this.room;
   }
 
@@ -166,6 +293,10 @@ export class RoomDurableObject extends DurableObject {
 
   private async scheduleNextAlarm(): Promise<void> {
     if (!this.room) return;
+    if (this.room.paused) {
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
     const candidates: number[] = [];
 
     if (this.room.timer) {
@@ -454,7 +585,7 @@ export class RoomDurableObject extends DurableObject {
       }
 
       case 'SIGN_CONTRACT': {
-        if (!actor || room.phase !== 'CONTRACT') return;
+        if (room.paused || !actor || room.phase !== 'CONTRACT') return;
         if (
           msg.contract.type === 'CURSE' &&
           (!msg.contract.targetId || msg.contract.targetId === actor.id)
@@ -471,7 +602,7 @@ export class RoomDurableObject extends DurableObject {
       }
 
       case 'DRAFT_PICK': {
-        if (!actor || room.phase !== 'TEAM_DRAFT' || !room.draft) return;
+        if (room.paused || !actor || room.phase !== 'TEAM_DRAFT' || !room.draft) return;
         const currentCaptainId = room.draft.pickOrder[room.draft.currentPickIndex];
         if (actor.id !== currentCaptainId) return;
         if (!room.draft.availableIds.includes(msg.targetId)) return;
@@ -490,12 +621,15 @@ export class RoomDurableObject extends DurableObject {
       }
 
       case 'GAME_ACTION': {
-        if (!actor || room.phase !== 'MATCH_PLAY' || !room.activeMatch) return;
+        if (room.paused || !actor || room.phase !== 'MATCH_PLAY' || !room.activeMatch) return;
         const pod = room.podRuntimes.find((pr) => pr.playerIds.includes(actor.id));
         if (!pod || pod.finished) return;
         const cartridge = getServerGameCartridge(room.activeMatch.gameId);
         const podPlayers = room.players.filter((p) => pod.playerIds.includes(p.id));
         const now = Date.now();
+        const scale = room.settings.timerScale ?? 1;
+        const beforeSet = new Set<number>();
+        if (scale !== 1) collectFutureEndsAt(pod.state, beforeSet);
         const res = cartridge.onAction(
           pod.state,
           actor.id,
@@ -503,6 +637,7 @@ export class RoomDurableObject extends DurableObject {
           podPlayers,
           now
         );
+        const scaledAlarm = scaleCartridgeTransition(res.state, res.nextAlarmAt, now, scale, beforeSet);
         pod.state = res.state;
         if (res.announcement) {
           room.announcement = res.announcement;
@@ -511,10 +646,10 @@ export class RoomDurableObject extends DurableObject {
           pod.finished = true;
           pod.rankings = res.rankings;
         }
-        if (res.nextAlarmAt && (!room.timer || res.nextAlarmAt !== room.timer.endsAt)) {
+        if (scaledAlarm && (!room.timer || scaledAlarm !== room.timer.endsAt)) {
           room.timer = {
             startedAt: now,
-            endsAt: res.nextAlarmAt,
+            endsAt: scaledAlarm,
             label: '回合作答中',
           };
         }
@@ -524,7 +659,7 @@ export class RoomDurableObject extends DurableObject {
       }
 
       case 'CHANCE_BET': {
-        if (!actor || room.phase !== 'CHANCE_FATE' || !room.chanceFate) return;
+        if (room.paused || !actor || room.phase !== 'CHANCE_FATE' || !room.chanceFate) return;
         const cf = room.chanceFate;
         const activePlayerId = cf.turnOrder[cf.currentIndex];
         if (actor.id !== activePlayerId || cf.subPhase !== 'BET') return;
@@ -543,9 +678,10 @@ export class RoomDurableObject extends DurableObject {
           cf.cards = this.shuffleMultipliers();
           cf.chosenCardIndex = null;
           cf.subPhase = 'REVEAL';
+          const scale = room.settings.timerScale ?? 1;
           room.timer = {
             startedAt: Date.now(),
-            endsAt: Date.now() + 12000,
+            endsAt: Date.now() + Math.round(12000 * scale),
             label: '抽取倍率卡',
           };
         }
@@ -554,7 +690,7 @@ export class RoomDurableObject extends DurableObject {
       }
 
       case 'CHANCE_PICK_CARD': {
-        if (!actor || room.phase !== 'CHANCE_FATE' || !room.chanceFate) return;
+        if (room.paused || !actor || room.phase !== 'CHANCE_FATE' || !room.chanceFate) return;
         const cf = room.chanceFate;
         const activePlayerId = cf.turnOrder[cf.currentIndex];
         if (actor.id !== activePlayerId || cf.subPhase !== 'REVEAL') return;
@@ -566,7 +702,7 @@ export class RoomDurableObject extends DurableObject {
       }
 
       case 'TOGGLE_PHASE_READY': {
-        if (!actor || actor.isBot) return;
+        if (room.paused || !actor || actor.isBot) return;
         if (room.phase !== 'MATCH_TUTORIAL' && room.phase !== 'MATCH_RESULT') return;
         const eligibleIds = this.getEligibleReadyIds(room);
         if (!eligibleIds.includes(actor.id)) return;
@@ -579,32 +715,7 @@ export class RoomDurableObject extends DurableObject {
           room.phaseReadyIds = [...room.phaseReadyIds, actor.id];
         }
 
-        const humanEligible = eligibleIds.filter((id) => {
-          const pl = room.players.find((p) => p.id === id);
-          return Boolean(pl && !pl.isBot);
-        });
-        const allHumansReady =
-          humanEligible.length > 0 &&
-          humanEligible.every((id) => room.phaseReadyIds.includes(id));
-
-        if (room.phase === 'MATCH_TUTORIAL') {
-          if (allHumansReady) {
-            const now = Date.now();
-            room.timer = {
-              startedAt: now,
-              endsAt: now + 2200,
-              label: '全員就緒 · 即將開賽',
-            };
-          } else {
-            // Cancel launch countdown if someone un-readies
-            room.timer = null;
-          }
-        } else if (room.phase === 'MATCH_RESULT') {
-          if (allHumansReady) {
-            this.advancePhaseOnHostOrTimeout(room, false);
-          }
-        }
-
+        this.reconcilePhaseReady(room);
         await this.saveAndBroadcast();
         return;
       }
@@ -626,8 +737,81 @@ export class RoomDurableObject extends DurableObject {
         return;
       }
 
+      case 'HOST_TOGGLE_PAUSE': {
+        if (!isHostOrTv) return;
+        if (room.phase === 'LOBBY' || room.phase === 'FINAL') return;
+        const now = Date.now();
+        if (!room.paused) {
+          room.paused = true;
+          room.pausedAt = now;
+          room.pausedByName = actor?.name ?? '主持人';
+        } else {
+          const deltaMs = room.pausedAt ? Math.max(0, now - room.pausedAt) : 0;
+          if (deltaMs > 0) {
+            if (room.timer) {
+              room.timer = {
+                ...room.timer,
+                startedAt: room.timer.startedAt + deltaMs,
+                endsAt: room.timer.endsAt + deltaMs,
+              };
+            }
+            for (const pod of room.podRuntimes) {
+              shiftTimestamps(pod.state, deltaMs);
+            }
+          }
+          room.paused = false;
+          room.pausedAt = null;
+          room.pausedByName = null;
+        }
+        await this.saveAndBroadcast();
+        return;
+      }
+
+      case 'HOST_TOGGLE_PLAYER_BOT': {
+        if (!isHostOrTv) return;
+        const target = room.players.find((p) => p.id === msg.targetId);
+        if (!target || target.isHost) return;
+        if (!target.isBot) {
+          target.isBot = true;
+          target.wasHuman = true;
+          target.connected = true;
+          if (room.phase === 'MATCH_TUTORIAL' || room.phase === 'MATCH_RESULT') {
+            room.phaseReadyIds = room.phaseReadyIds ?? [];
+            if (!room.phaseReadyIds.includes(target.id)) {
+              room.phaseReadyIds = [...room.phaseReadyIds, target.id];
+            }
+            this.reconcilePhaseReady(room);
+          }
+        } else if (target.wasHuman) {
+          target.isBot = false;
+          target.wasHuman = false;
+          const isOnline = this.ctx.getWebSockets().some((s) => {
+            const m = s.deserializeAttachment() as SocketMeta | null;
+            return m?.playerId === target.id;
+          });
+          target.connected = isOnline;
+        }
+        await this.saveAndBroadcast();
+        return;
+      }
+
+      case 'HOST_TRANSFER': {
+        if (!isHostOrTv) return;
+        const target = room.players.find((p) => p.id === msg.targetId && !p.isBot);
+        if (!target) return;
+        for (const p of room.players) {
+          p.isHost = p.id === target.id;
+        }
+        room.hostId = target.id;
+        await this.saveAndBroadcast();
+        return;
+      }
+
       case 'HOST_NEXT_STEP': {
         if (!isHostOrTv) return;
+        room.paused = false;
+        room.pausedAt = null;
+        room.pausedByName = null;
         this.advancePhaseOnHostOrTimeout(room, true);
         await this.saveAndBroadcast();
         return;
@@ -635,6 +819,9 @@ export class RoomDurableObject extends DurableObject {
 
       case 'HOST_FORCE_TIMEOUT': {
         if (!isHostOrTv) return;
+        room.paused = false;
+        room.pausedAt = null;
+        room.pausedByName = null;
         this.forceFinishCurrentPhase(room);
         await this.saveAndBroadcast();
         return;
@@ -662,6 +849,17 @@ export class RoomDurableObject extends DurableObject {
         const p = room.players.find((pl) => pl.id === meta.playerId);
         if (p) {
           p.connected = false;
+          // Auto-transfer host to next connected human if current host disconnects
+          if (p.id === room.hostId) {
+            const nextHost = room.players.find(
+              (cand) => cand.id !== p.id && !cand.isBot && cand.connected
+            );
+            if (nextHost) {
+              p.isHost = false;
+              nextHost.isHost = true;
+              room.hostId = nextHost.id;
+            }
+          }
           await this.saveAndBroadcast();
         }
       }
@@ -670,7 +868,9 @@ export class RoomDurableObject extends DurableObject {
 
   async alarm(): Promise<void> {
     const room = await this.loadRoom();
+    if (room.paused) return;
     const now = Date.now();
+    const scale = room.settings.timerScale ?? 1;
     let mutated = false;
 
     // 1. Run bot decisions during active phases
@@ -690,26 +890,50 @@ export class RoomDurableObject extends DurableObject {
         const podPlayers = room.players.filter((p) => pod.playerIds.includes(p.id));
         const podBots = podPlayers.filter((p) => p.isBot);
         if (podBots.length > 0) {
+          const beforeBot = new Set<number>();
+          if (scale !== 1) collectFutureEndsAt(pod.state, beforeBot);
           const botRes = cartridge.runBots(pod.state, podBots, podPlayers, now);
+          const scaledBotAlarm = scaleCartridgeTransition(
+            botRes.state,
+            botRes.nextAlarmAt,
+            now,
+            scale,
+            beforeBot
+          );
           pod.state = botRes.state;
           if (botRes.announcement) room.announcement = botRes.announcement;
           if (botRes.finished && botRes.rankings) {
             pod.finished = true;
             pod.rankings = botRes.rankings;
+          } else if (scaledBotAlarm && (!room.timer || scaledBotAlarm !== room.timer.endsAt)) {
+            room.timer = {
+              startedAt: now,
+              endsAt: scaledBotAlarm,
+              label: '回合作答中',
+            };
           }
           mutated = true;
         }
+        const beforeAlarm = new Set<number>();
+        if (scale !== 1) collectFutureEndsAt(pod.state, beforeAlarm);
         const alarmRes = cartridge.onAlarm(pod.state, podPlayers, now);
+        const scaledAlarm = scaleCartridgeTransition(
+          alarmRes.state,
+          alarmRes.nextAlarmAt,
+          now,
+          scale,
+          beforeAlarm
+        );
         pod.state = alarmRes.state;
         if (alarmRes.announcement) room.announcement = alarmRes.announcement;
         if (alarmRes.finished && alarmRes.rankings) {
           pod.finished = true;
           pod.rankings = alarmRes.rankings;
           mutated = true;
-        } else if (alarmRes.nextAlarmAt && (!room.timer || alarmRes.nextAlarmAt !== room.timer.endsAt)) {
+        } else if (scaledAlarm && (!room.timer || scaledAlarm !== room.timer.endsAt)) {
           room.timer = {
             startedAt: now,
-            endsAt: alarmRes.nextAlarmAt,
+            endsAt: scaledAlarm,
             label: '回合作答中',
           };
           mutated = true;
@@ -796,6 +1020,9 @@ export class RoomDurableObject extends DurableObject {
     }
 
     room.phase = 'INTRO';
+    room.paused = false;
+    room.pausedAt = null;
+    room.pausedByName = null;
     room.phaseReadyIds = [];
     room.announcement = '各位玩家，歡迎來到魔鬼的計謀。請守護手中的皮斯，在主賽與監獄賽中生存至最終決賽。';
     const introDurationMs = computeNarrationDurationMs(room.announcement, 8500, 14000);
@@ -814,9 +1041,10 @@ export class RoomDurableObject extends DurableObject {
     room.phase = 'CONTRACT';
     room.phaseReadyIds = [];
     room.announcement = '請秘密選擇你的初始契約：暗影庇護，或指定一名對手簽署惡魔詛咒。';
+    const scale = room.settings.timerScale ?? 1;
     room.timer = {
       startedAt: Date.now(),
-      endsAt: Date.now() + 35000,
+      endsAt: Date.now() + Math.round(35000 * scale),
       label: '秘密契約',
     };
 
@@ -943,9 +1171,10 @@ export class RoomDurableObject extends DurableObject {
     };
     room.phase = 'TEAM_DRAFT';
     room.announcement = `現在進行分隊選秀。由目前皮斯最少的 ${teamCount} 名玩家擔任隊長，依序進行 S 型選秀。`;
+    const draftScale = room.settings.timerScale ?? 1;
     room.timer = {
       startedAt: Date.now(),
-      endsAt: Date.now() + 15000,
+      endsAt: Date.now() + Math.round(15000 * draftScale),
       label: '分隊選秀',
     };
   }
@@ -976,9 +1205,10 @@ export class RoomDurableObject extends DurableObject {
       room.pendingMainDispatch = null;
       this.setupMatch(room, 'MAIN_MATCH', dispatched);
     } else {
+      const draftScale = room.settings.timerScale ?? 1;
       room.timer = {
         startedAt: Date.now(),
-        endsAt: Date.now() + 15000,
+        endsAt: Date.now() + Math.round(15000 * draftScale),
         label: '分隊選秀',
       };
     }
@@ -1039,6 +1269,7 @@ export class RoomDurableObject extends DurableObject {
     room.phaseReadyIds = [];
     const cartridge = getServerGameCartridge(room.activeMatch.gameId);
     const now = Date.now();
+    const scale = room.settings.timerScale ?? 1;
     let earliestAlarm: number | null = null;
 
     room.podRuntimes = room.activeMatch.pods.map((pod) => {
@@ -1048,8 +1279,15 @@ export class RoomDurableObject extends DurableObject {
         day: room.day,
         now,
       });
-      if (initRes.nextAlarmAt && (!earliestAlarm || initRes.nextAlarmAt < earliestAlarm)) {
-        earliestAlarm = initRes.nextAlarmAt;
+      const scaledAlarm = scaleCartridgeTransition(
+        initRes.state,
+        initRes.nextAlarmAt,
+        now,
+        scale,
+        new Set<number>()
+      );
+      if (scaledAlarm && (!earliestAlarm || scaledAlarm < earliestAlarm)) {
+        earliestAlarm = scaledAlarm;
       }
       return {
         podId: pod.podId,
@@ -1766,6 +2004,9 @@ export class RoomDurableObject extends DurableObject {
     room.phase = 'LOBBY';
     room.day = 1;
     room.timer = null;
+    room.paused = false;
+    room.pausedAt = null;
+    room.pausedByName = null;
     room.activeMatch = null;
     room.podRuntimes = [];
     room.lastMatchResult = null;
@@ -1827,7 +2068,7 @@ export class RoomDurableObject extends DurableObject {
     return {
       roomCode: room.roomCode,
       seq: room.seq,
-      serverNow: Date.now(),
+      serverNow: room.paused && room.pausedAt ? room.pausedAt : Date.now(),
       phase: room.phase,
       day: room.day,
       settings: room.settings,
@@ -1853,6 +2094,9 @@ export class RoomDurableObject extends DurableObject {
       playedGamesHistory: room.playedGamesHistory,
       recentEmotes: room.recentEmotes,
       phaseReadyIds: room.phaseReadyIds ?? [],
+      paused: Boolean(room.paused),
+      pausedAt: room.pausedAt ?? null,
+      pausedByName: room.pausedByName ?? null,
       announcement: room.announcement,
     };
   }

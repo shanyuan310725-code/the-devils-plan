@@ -2,13 +2,20 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Bot,
+  Crown,
   Eye,
   FastForward,
+  Mic,
+  MicOff,
   Monitor,
+  Music,
   Palette,
+  Pause,
+  Play,
   RotateCcw,
   SlidersHorizontal,
   Smile,
+  UserCheck,
   Volume2,
   VolumeX,
   X,
@@ -16,7 +23,7 @@ import {
 } from 'lucide-react';
 import { EMOTE_CATALOG } from '../../shared/catalog.ts';
 import type { ClientToServerMessage, EmoteEvent, ProjectedRoomView } from '../../shared/types.ts';
-import { soundEngine } from '../audio/soundEngine.ts';
+import { type AudioPrefs, soundEngine } from '../audio/soundEngine.ts';
 
 interface HostDrawerProps {
   room: ProjectedRoomView;
@@ -48,7 +55,11 @@ export const HostControlDrawer: React.FC<HostDrawerProps> = ({
   hideFloatingOnMobile = false,
 }) => {
   const [internalOpen, setInternalOpen] = useState(false);
+  const [audioPrefs, setAudioPrefs] = useState<AudioPrefs>(() => soundEngine.getPrefs());
   const open = controlledOpen ?? internalOpen;
+
+  useEffect(() => soundEngine.subscribe(setAudioPrefs), []);
+
   const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
     const resolved = typeof next === 'function' ? next(open) : next;
     if (onOpenChange) {
@@ -61,19 +72,25 @@ export const HostControlDrawer: React.FC<HostDrawerProps> = ({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key.toLowerCase() === 'h') {
+      const k = e.key.toLowerCase();
+      if (k === 'h') {
         if (onOpenChange) {
           onOpenChange(!open);
         } else {
           setInternalOpen((v) => !v);
         }
-      } else if (isHostControl && e.key.toLowerCase() === 'n' && room.phase !== 'LOBBY') {
+      } else if (isHostControl && k === 'p' && room.phase !== 'LOBBY' && room.phase !== 'FINAL') {
+        send({ type: 'HOST_TOGGLE_PAUSE' });
+      } else if (isHostControl && k === 'n' && room.phase !== 'LOBBY') {
         send({ type: 'HOST_NEXT_STEP' });
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [isHostControl, room.phase, send, open, onOpenChange]);
+
+  const manageablePlayers = room.players.filter((p) => !p.isHost && (!p.isBot || p.wasHuman));
+  const canPausePhase = room.phase !== 'LOBBY' && room.phase !== 'FINAL';
 
   return (
     <>
@@ -135,13 +152,13 @@ export const HostControlDrawer: React.FC<HostDrawerProps> = ({
               onClick={(e) => e.stopPropagation()}
               className="dp-glass-drawer"
               style={{
-                width: 'min(340px, 88vw)',
+                width: 'min(350px, 90vw)',
                 height: '100%',
                 borderRadius: 16,
-                padding: 20,
+                padding: 18,
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 16,
+                gap: 14,
                 overflowY: 'auto',
               }}
             >
@@ -151,7 +168,7 @@ export const HostControlDrawer: React.FC<HostDrawerProps> = ({
                     CONTROL PANEL
                   </div>
                   <strong className="font-display" style={{ fontSize: '1.02rem', color: 'var(--text-primary)' }}>
-                    {isHostControl ? '主持人控場與偏好' : '即時表情與偏好'}
+                    {isHostControl ? '主持人控場與音訊' : '即時表情與音訊'}
                   </strong>
                 </div>
                 <button
@@ -189,21 +206,120 @@ export const HostControlDrawer: React.FC<HostDrawerProps> = ({
                 </div>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>音訊與色弱輔助</div>
+              {/* 3-Channel Independent Audio Mixer (BGM / SFX / TTS) */}
+              <div className="dp-audio-mixer">
+                <div className="dp-mixer-head">
+                  <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', fontWeight: 700 }}>
+                    獨立音訊控盤
+                  </span>
+                  <button
+                    type="button"
+                    className="dp-mixer-mute-pill"
+                    data-muted={muted ? 'true' : undefined}
+                    onClick={onToggleMute}
+                  >
+                    {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                    <span>{muted ? '已全靜音' : '全部靜音'}</span>
+                  </button>
+                </div>
+
+                {/* Channel 1: BGM */}
+                <div className="dp-mixer-row" data-off={muted || !audioPrefs.bgmEnabled ? 'true' : undefined}>
+                  <button
+                    type="button"
+                    className="dp-mixer-ch-btn"
+                    aria-label="切換背景配樂"
+                    onClick={() => soundEngine.updatePrefs({ bgmEnabled: !audioPrefs.bgmEnabled })}
+                  >
+                    <Music size={14} />
+                    <span>配樂</span>
+                  </button>
+                  <input
+                    type="range"
+                    className="dp-mixer-slider"
+                    min={0}
+                    max={100}
+                    step={5}
+                    aria-label="背景配樂音量"
+                    disabled={muted || !audioPrefs.bgmEnabled}
+                    value={Math.round(audioPrefs.bgmVolume * 100)}
+                    onChange={(e) =>
+                      soundEngine.updatePrefs({ bgmVolume: Number(e.target.value) / 100 })
+                    }
+                  />
+                  <span className="dp-mixer-pct font-mono tabular">
+                    {muted || !audioPrefs.bgmEnabled ? '關' : `${Math.round(audioPrefs.bgmVolume * 100)}%`}
+                  </span>
+                </div>
+
+                {/* Channel 2: SFX */}
+                <div className="dp-mixer-row" data-off={muted || !audioPrefs.sfxEnabled ? 'true' : undefined}>
+                  <button
+                    type="button"
+                    className="dp-mixer-ch-btn"
+                    aria-label="切換互動音效"
+                    onClick={() => {
+                      const next = !audioPrefs.sfxEnabled;
+                      soundEngine.updatePrefs({ sfxEnabled: next });
+                      if (next) soundEngine.play('click');
+                    }}
+                  >
+                    {audioPrefs.sfxEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                    <span>音效</span>
+                  </button>
+                  <input
+                    type="range"
+                    className="dp-mixer-slider"
+                    min={0}
+                    max={100}
+                    step={5}
+                    aria-label="互動音效音量"
+                    disabled={muted || !audioPrefs.sfxEnabled}
+                    value={Math.round(audioPrefs.sfxVolume * 100)}
+                    onChange={(e) =>
+                      soundEngine.updatePrefs({ sfxVolume: Number(e.target.value) / 100 })
+                    }
+                  />
+                  <span className="dp-mixer-pct font-mono tabular">
+                    {muted || !audioPrefs.sfxEnabled ? '關' : `${Math.round(audioPrefs.sfxVolume * 100)}%`}
+                  </span>
+                </div>
+
+                {/* Channel 3: TTS */}
+                <div className="dp-mixer-row" data-off={muted || !audioPrefs.ttsEnabled ? 'true' : undefined}>
+                  <button
+                    type="button"
+                    className="dp-mixer-ch-btn"
+                    aria-label="切換語音播報"
+                    onClick={() => soundEngine.updatePrefs({ ttsEnabled: !audioPrefs.ttsEnabled })}
+                  >
+                    {audioPrefs.ttsEnabled ? <Mic size={14} /> : <MicOff size={14} />}
+                    <span>播報</span>
+                  </button>
+                  <input
+                    type="range"
+                    className="dp-mixer-slider"
+                    min={0}
+                    max={100}
+                    step={5}
+                    aria-label="語音播報音量"
+                    disabled={muted || !audioPrefs.ttsEnabled}
+                    value={Math.round(audioPrefs.ttsVolume * 100)}
+                    onChange={(e) =>
+                      soundEngine.updatePrefs({ ttsVolume: Number(e.target.value) / 100 })
+                    }
+                  />
+                  <span className="dp-mixer-pct font-mono tabular">
+                    {muted || !audioPrefs.ttsEnabled ? '關' : `${Math.round(audioPrefs.ttsVolume * 100)}%`}
+                  </span>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                 <button
                   type="button"
                   className="btn-dp-secondary"
-                  style={{ justifyContent: 'flex-start', padding: '10px 14px', fontSize: '0.84rem' }}
-                  onClick={onToggleMute}
-                >
-                  {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-                  <span>{muted ? '音效與播報：已靜音' : '音效與播報：開啟'}</span>
-                </button>
-                <button
-                  type="button"
-                  className="btn-dp-secondary"
-                  style={{ justifyContent: 'flex-start', padding: '10px 14px', fontSize: '0.84rem' }}
+                  style={{ justifyContent: 'flex-start', padding: '9px 13px', fontSize: '0.82rem' }}
                   onClick={onToggleColorblind}
                 >
                   <Palette size={15} />
@@ -212,7 +328,7 @@ export const HostControlDrawer: React.FC<HostDrawerProps> = ({
                 <button
                   type="button"
                   className="btn-dp-secondary"
-                  style={{ justifyContent: 'flex-start', padding: '10px 14px', fontSize: '0.84rem' }}
+                  style={{ justifyContent: 'flex-start', padding: '9px 13px', fontSize: '0.82rem' }}
                   onClick={onToggleHideEmotes}
                 >
                   <Eye size={15} />
@@ -223,8 +339,8 @@ export const HostControlDrawer: React.FC<HostDrawerProps> = ({
               {isHostControl && (
                 <div
                   style={{
-                    marginTop: 4,
-                    paddingTop: 14,
+                    marginTop: 2,
+                    paddingTop: 12,
                     borderTop: '1px solid var(--border-stone)',
                     display: 'flex',
                     flexDirection: 'column',
@@ -232,8 +348,23 @@ export const HostControlDrawer: React.FC<HostDrawerProps> = ({
                   }}
                 >
                   <div style={{ fontSize: '0.74rem', color: 'var(--gold-300)', fontWeight: 700 }}>
-                    控場操作（H 開關 · N 下一步）
+                    控場操作（H 開關 · P 暫停 · N 下一步）
                   </div>
+                  {canPausePhase && (
+                    <button
+                      type="button"
+                      className={room.paused ? 'btn-dp-gold' : 'btn-dp-secondary'}
+                      style={{ minHeight: 42, fontSize: '0.86rem', justifyContent: 'center' }}
+                      onClick={() => {
+                        soundEngine.play('lock');
+                        send({ type: 'HOST_TOGGLE_PAUSE' });
+                        setOpen(false);
+                      }}
+                    >
+                      {room.paused ? <Play size={15} /> : <Pause size={15} />}
+                      <span>{room.paused ? '繼續賽局（解除暫停）' : '暫停賽局（凍結倒數）'}</span>
+                    </button>
+                  )}
                   {room.phase !== 'LOBBY' && (
                     <>
                       <button
@@ -251,7 +382,7 @@ export const HostControlDrawer: React.FC<HostDrawerProps> = ({
                       <button
                         type="button"
                         className="btn-dp-secondary"
-                        style={{ justifyContent: 'flex-start', padding: '10px 14px', fontSize: '0.84rem' }}
+                        style={{ justifyContent: 'flex-start', padding: '9px 13px', fontSize: '0.82rem' }}
                         onClick={() => {
                           send({ type: 'HOST_FORCE_TIMEOUT' });
                           setOpen(false);
@@ -266,13 +397,69 @@ export const HostControlDrawer: React.FC<HostDrawerProps> = ({
                     <button
                       type="button"
                       className="btn-dp-secondary"
-                      style={{ justifyContent: 'flex-start', padding: '10px 14px', fontSize: '0.84rem' }}
+                      style={{ justifyContent: 'flex-start', padding: '9px 13px', fontSize: '0.82rem' }}
                       onClick={() => send({ type: 'ADD_BOT' })}
                     >
                       <Bot size={15} />
                       <span>新增機器人玩家</span>
                     </button>
                   )}
+
+                  {/* Mid-game Player Management: AI Takeover & Host Transfer */}
+                  {manageablePlayers.length > 0 && (
+                    <div className="dp-host-roster-box">
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 700 }}>
+                        真人成員託管與房主移交
+                      </div>
+                      <div className="dp-host-roster-list">
+                        {manageablePlayers.map((pl) => (
+                          <div key={pl.id} className="dp-host-roster-row">
+                            <div className="dp-host-roster-who">
+                              <span
+                                className="dp-host-roster-dot"
+                                data-state={pl.isBot ? 'bot' : pl.connected ? 'on' : 'off'}
+                                aria-hidden="true"
+                              />
+                              <span className="dp-host-roster-name">{pl.name}</span>
+                              <span className="dp-host-roster-tag">
+                                {pl.isBot ? 'AI 託管' : pl.connected ? '在線' : '離線'}
+                              </span>
+                            </div>
+                            <div className="dp-host-roster-acts">
+                              <button
+                                type="button"
+                                className="dp-mini-op-btn"
+                                data-active={pl.isBot ? 'true' : undefined}
+                                title={pl.isBot ? '恢復真人控制' : '由 AI 暫時代打'}
+                                onClick={() => {
+                                  soundEngine.play('click');
+                                  send({ type: 'HOST_TOGGLE_PLAYER_BOT', targetId: pl.id });
+                                }}
+                              >
+                                {pl.isBot ? <UserCheck size={12} /> : <Bot size={12} />}
+                                <span>{pl.isBot ? '恢復真人' : 'AI 接管'}</span>
+                              </button>
+                              {!pl.isBot && pl.connected && (
+                                <button
+                                  type="button"
+                                  className="dp-mini-op-btn"
+                                  title="移交房主權限"
+                                  aria-label={`移交房主給 ${pl.name}`}
+                                  onClick={() => {
+                                    soundEngine.play('lock');
+                                    send({ type: 'HOST_TRANSFER', targetId: pl.id });
+                                  }}
+                                >
+                                  <Crown size={12} />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   <a
                     href={`/tv/${room.roomCode}`}
                     target="_blank"
@@ -281,8 +468,8 @@ export const HostControlDrawer: React.FC<HostDrawerProps> = ({
                     style={{
                       textDecoration: 'none',
                       justifyContent: 'flex-start',
-                      padding: '10px 14px',
-                      fontSize: '0.84rem',
+                      padding: '9px 13px',
+                      fontSize: '0.82rem',
                     }}
                   >
                     <Monitor size={15} />
@@ -294,8 +481,8 @@ export const HostControlDrawer: React.FC<HostDrawerProps> = ({
                       className="btn-dp-secondary"
                       style={{
                         justifyContent: 'flex-start',
-                        padding: '10px 14px',
-                        fontSize: '0.84rem',
+                        padding: '9px 13px',
+                        fontSize: '0.82rem',
                         color: 'var(--accent-crimson)',
                         borderColor: 'rgba(225, 29, 72, 0.35)',
                       }}

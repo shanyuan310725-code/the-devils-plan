@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Home, SlidersHorizontal, Users, X } from 'lucide-react';
-import { soundEngine } from './audio/soundEngine.ts';
+import { Home, Pause, Play, SlidersHorizontal, Users, X } from 'lucide-react';
+import { type BgmMood, soundEngine } from './audio/soundEngine.ts';
 import {
   AvatarBubble,
   CircularTimerRing,
@@ -60,7 +60,7 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
   } = useRoomSocket(roomCode, mode);
 
   const [colorblind, setColorblind] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(() => soundEngine.muted);
   const [hideEmotes, setHideEmotes] = useState(false);
   const [standingsOpen, setStandingsOpen] = useState(false);
   const [controlDrawerOpen, setControlDrawerOpen] = useState(false);
@@ -84,17 +84,45 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
         setRemainingSec(null);
         return;
       }
-      const serverNow = Date.now() + serverOffsetMs;
+      const serverNow =
+        roomState.paused && roomState.pausedAt
+          ? roomState.pausedAt
+          : Date.now() + serverOffsetMs;
       const sec = Math.max(0, Math.ceil((roomState.timer.endsAt - serverNow) / 1000));
       setRemainingSec((prev) => {
-        if (sec <= 5 && sec > 0 && sec !== prev) {
+        if (!roomState.paused && sec <= 5 && sec > 0 && sec !== prev) {
           soundEngine.play('urgent');
         }
         return sec;
       });
     }, 250);
     return () => clearInterval(t);
-  }, [roomState?.timer, serverOffsetMs]);
+  }, [roomState?.timer, roomState?.paused, roomState?.pausedAt, serverOffsetMs]);
+
+  // Dynamic Procedural BGM Mood Synchronizer (TV plays BGM in dual-screen mode; host/players in ALL_MOBILE)
+  useEffect(() => {
+    if (!roomState) {
+      soundEngine.setBgmMood('off');
+      return;
+    }
+    const isPhoneControllerInTvMode =
+      mode === 'PLAYER' && roomState.settings.displayMode === 'TV_AND_MOBILE';
+    let nextMood: BgmMood = 'lobby';
+    if (roomState.paused || roomState.phase === 'FINAL' || isPhoneControllerInTvMode) {
+      nextMood = 'off';
+    } else if (roomState.phase === 'MATCH_PLAY') {
+      nextMood = remainingSec !== null && remainingSec <= 10 ? 'urgent' : 'match';
+    } else {
+      nextMood = 'lobby';
+    }
+    soundEngine.setBgmMood(nextMood);
+  }, [
+    mode,
+    roomState,
+    remainingSec,
+  ]);
+
+  useEffect(() => () => soundEngine.setBgmMood('off'), []);
 
   if (standbyReason) {
     return (
@@ -285,12 +313,51 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
       </div>
     ) : null;
 
+  const renderPauseOverlay = () =>
+    roomState.paused ? (
+      <div className="dp-pause-backdrop" role="dialog" aria-modal="true" aria-label="賽局已暫停">
+        <div className="dp-pause-card">
+          <div className="dp-pause-icon" aria-hidden="true">
+            <Pause size={26} />
+          </div>
+          <div className="font-serif-gold" style={{ fontSize: '0.74rem', letterSpacing: '0.2em', fontWeight: 700 }}>
+            GAME PAUSED
+          </div>
+          <h2 className="font-display" style={{ margin: 0, fontSize: isTv ? '2rem' : '1.45rem' }}>
+            賽局已暫停
+          </h2>
+          <p style={{ margin: 0, fontSize: isTv ? '0.98rem' : '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+            由 {roomState.pausedByName ?? '主持人'} 暫停 · 所有倒數與盤面操作已凍結
+          </p>
+          {!isTv && isHostControl ? (
+            <button
+              type="button"
+              className="btn-dp-gold"
+              style={{ width: '100%', minHeight: 46, marginTop: 4 }}
+              onClick={() => {
+                soundEngine.play('lock');
+                send({ type: 'HOST_TOGGLE_PAUSE' });
+              }}
+            >
+              <Play size={16} />
+              <span>繼續賽局</span>
+            </button>
+          ) : !isTv ? (
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: 4 }}>
+              等待房主恢復賽局…
+            </div>
+          ) : null}
+        </div>
+      </div>
+    ) : null;
+
   // ==================== LAYOUT A: Big-Screen TV Theatre Stage (/tv/:code) ====================
   if (isTv) {
     return (
       <div className="dp-tv-broadcast-shell">
         <FloatingEmoteLayer emotes={liveEmotes} hidden={hideEmotes} />
         {renderStandingsDrawer()}
+        {renderPauseOverlay()}
 
         <header style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <div className="dp-float-pill">
@@ -352,7 +419,7 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
               <>
                 <span style={{ color: 'var(--border-stone)' }}>·</span>
                 <span style={{ fontSize: '0.8rem', color: 'var(--gold-300)', fontWeight: 600 }}>
-                  {roomState.timer.label}
+                  {roomState.paused ? '已暫停' : roomState.timer.label}
                 </span>
               </>
             )}
@@ -409,6 +476,7 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
     >
       <FloatingEmoteLayer emotes={liveEmotes} hidden={hideEmotes} />
       {renderStandingsDrawer()}
+      {renderPauseOverlay()}
 
       <header
         className="dp-mobile-room-header"

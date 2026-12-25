@@ -68,6 +68,7 @@ export interface RoomSettings {
   format: SessionFormat;
   eliminationMode: EliminationMode;
   durationMinutes: 30 | 60 | 90 | 120;
+  timerScale?: 0.75 | 1 | 1.5;
   startingPieces: number;
   rewardLabel: string; // e.g., '最終優勝者'
   quickGameId: PlayableGameId;
@@ -81,6 +82,7 @@ export interface PlayerProfile {
   name: string;
   avatar: string; // emoji or compressed dataURL
   isBot: boolean;
+  wasHuman?: boolean;
   isHost: boolean;
   connected: boolean;
   joinedAt: number;
@@ -226,6 +228,9 @@ export interface ProjectedRoomView {
   playedGamesHistory: PlayableGameId[];
   recentEmotes: EmoteEvent[];
   phaseReadyIds: string[];
+  paused: boolean;
+  pausedAt: number | null;
+  pausedByName: string | null;
   announcement: string | null;
 }
 
@@ -243,6 +248,9 @@ export type ClientToServerMessage =
   | { type: 'GAME_ACTION'; action: unknown }
   | { type: 'CHANCE_BET'; betPieces: number; skip?: boolean }
   | { type: 'CHANCE_PICK_CARD'; cardIndex: number }
+  | { type: 'HOST_TOGGLE_PAUSE' }
+  | { type: 'HOST_TOGGLE_PLAYER_BOT'; targetId: string }
+  | { type: 'HOST_TRANSFER'; targetId: string }
   | { type: 'HOST_NEXT_STEP' }
   | { type: 'HOST_FORCE_TIMEOUT' }
   | { type: 'HOST_RESET_LOBBY' }

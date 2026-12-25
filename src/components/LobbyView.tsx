@@ -730,6 +730,35 @@ export const LobbyView: React.FC<LobbyViewProps> = ({
           </div>
         )}
 
+        <div>
+          <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', fontWeight: 700, marginBottom: 6 }}>
+            思考時間倍率
+          </div>
+          <div className="segmented-bar" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+            {(
+              [
+                { val: 0.75, label: '極速 0.75×' },
+                { val: 1, label: '標準 1.0×' },
+                { val: 1.5, label: '寬鬆 1.5×' },
+              ] as Array<{ val: 0.75 | 1 | 1.5; label: string }>
+            ).map((opt) => (
+              <button
+                key={opt.val}
+                type="button"
+                className={`segment-btn ${(room.settings.timerScale ?? 1) === opt.val ? 'active' : ''}`}
+                onClick={() =>
+                  send({ type: 'UPDATE_SETTINGS', settings: { timerScale: opt.val } })
+                }
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.45 }}>
+            套用於各遊戲的回合思考倒數（擲骰、抽籤與揭曉動畫維持原速）。
+          </div>
+        </div>
+
         <button type="button" className="btn-dp-primary" onClick={() => setSettingsOpen(false)}>
           完成設定
         </button>
