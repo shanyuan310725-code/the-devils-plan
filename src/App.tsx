@@ -400,8 +400,7 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
   // ==================== LAYOUT B: Focused Tabletop Arena (/r/:code) ====================
   const allowWideStage =
     roomState.settings.displayMode === 'ALL_MOBILE' && roomState.phase !== 'LOBBY';
-  const compactMobileArena =
-    roomState.phase === 'MATCH_PLAY' && roomState.activeMatch?.gameId === 'hit_stay';
+  const compactMobileArena = roomState.phase === 'MATCH_PLAY';
 
   return (
     <div

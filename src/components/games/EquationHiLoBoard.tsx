@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, X } from 'lucide-react';
 import { soundEngine } from '../../audio/soundEngine';
 import type { GameViewProps } from './BrainMassGames.tsx';
@@ -88,6 +88,15 @@ interface EqDraft {
   rootIdx: number | null;
 }
 
+interface HiLoFlyingChip {
+  id: string;
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  delayMs: number;
+}
+
 const SEAT_DOT_COLORS = ['#ef4444', '#f59e0b', '#10b981', '#3b82f6', '#a855f7', '#ec4899'];
 
 const COLOR_ZH: Record<HiLoCardColor, string> = {
@@ -151,24 +160,48 @@ const PurpleChipSvg: React.FC<{ className?: string }> = ({ className }) => (
   </svg>
 );
 
-/** Tilted glowing purple chip stack icon for betting panel */
-const GlowingChipStackSvg: React.FC = () => (
-  <svg viewBox="0 0 64 32" className="hl-bet-chip-icon" aria-hidden="true">
-    <ellipse cx="32" cy="21" rx="23" ry="8" fill="#5b21b6" opacity="0.65" />
-    <ellipse cx="32" cy="16" rx="23" ry="8" fill="#6d28d9" stroke="#c4b5fd" strokeWidth="1.5" />
-    <ellipse
-      cx="32"
-      cy="16"
-      rx="18"
-      ry="5.6"
-      fill="none"
-      stroke="#f5f3fa"
-      strokeWidth="1.5"
-      strokeDasharray="4 4"
-    />
-    <ellipse cx="32" cy="16" rx="11" ry="3.4" fill="#8b5cf6" />
-  </svg>
-);
+/** Dynamic glowing purple stacked chip icon for betting panel */
+const GlowingChipStackSvg: React.FC<{ count?: number }> = ({ count = 1 }) => {
+  const visible = Math.max(1, Math.min(6, Math.ceil(count / 2)));
+  return (
+    <svg viewBox="0 0 64 44" className="hl-bet-chip-icon" aria-hidden="true">
+      <defs>
+        <radialGradient id="hlChipGlow" cx="50%" cy="65%" r="50%">
+          <stop offset="0%" stopColor="rgba(168, 85, 247, 0.65)" />
+          <stop offset="100%" stopColor="rgba(168, 85, 247, 0)" />
+        </radialGradient>
+      </defs>
+      <ellipse cx="32" cy="34" rx="28" ry="10" fill="url(#hlChipGlow)" />
+      {Array.from({ length: visible }, (_, idx) => {
+        const cy = 32 - idx * 4.2;
+        return (
+          <g key={idx}>
+            <ellipse cx="32" cy={cy + 2.3} rx="20" ry="7.2" fill="#581c87" />
+            <ellipse
+              cx="32"
+              cy={cy}
+              rx="20"
+              ry="7.2"
+              fill="#7c3aed"
+              stroke="#f5f3fa"
+              strokeWidth="1.2"
+              strokeDasharray="5 3.5"
+            />
+            <ellipse
+              cx="32"
+              cy={cy}
+              rx="12.2"
+              ry="4"
+              fill="#a855f7"
+              stroke="rgba(255,255,255,0.62)"
+              strokeWidth="0.8"
+            />
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
 
 /** Iconic black geometric diamond-lattice card back matching devilsplan.jaehan.blog */
 const LatticeCardBack: React.FC<{
@@ -478,6 +511,39 @@ const EquationHiLoInner: React.FC<{
     };
   }, [opponents, isTv]);
 
+  const [flyingChips, setFlyingChips] = useState<HiLoFlyingChip[]>([]);
+  const prevFxRef = useRef<{
+    round: number;
+    subPhase: EquationHiLoPublicView['subPhase'];
+    pot: number;
+    stakes: Record<string, number>;
+    openTotal: number;
+    foldedCount: number;
+    wasMyTurn: boolean;
+  } | null>(null);
+
+  const seatAnchors = useMemo(() => {
+    const anchors: Record<string, { x: number; y: number }> = {};
+    topSeats.forEach((pl, idx) => {
+      const x = topSeats.length === 1 ? 50 : 28 + (idx / (topSeats.length - 1)) * 44;
+      anchors[pl.id] = { x, y: 15 };
+    });
+    leftSeats.forEach((pl) => {
+      anchors[pl.id] = { x: 14, y: 52 };
+    });
+    rightSeats.forEach((pl) => {
+      anchors[pl.id] = { x: 86, y: 52 };
+    });
+    bottomSeats.forEach((pl, idx) => {
+      const x = bottomSeats.length === 1 ? 50 : 32 + (idx / (bottomSeats.length - 1)) * 36;
+      anchors[pl.id] = { x, y: 86 };
+    });
+    if (!isTv && room.selfId) {
+      anchors[room.selfId] = { x: 50, y: 94 };
+    }
+    return anchors;
+  }, [topSeats, leftSeats, rightSeats, bottomSeats, isTv, room.selfId]);
+
   // Countdown bar progress
   const phaseDuration =
     pub.phaseStartedAt && pub.phaseEndsAt > pub.phaseStartedAt
@@ -500,6 +566,147 @@ const EquationHiLoInner: React.FC<{
     !isTv &&
     (pub.subPhase === 'BET_1' || pub.subPhase === 'BET_2') &&
     pub.activePlayerId === room.selfId;
+
+  // Reactive Flying Chip & Casino SFX Synchronizer
+  useEffect(() => {
+    const stakesNow: Record<string, number> = { ...(pub.roundStakes ?? pub.bets ?? {}) };
+    const openTotal = Object.values(pub.openCards ?? {}).reduce(
+      (acc, arr) => acc + (arr?.length ?? 0),
+      0
+    );
+    const foldedCount = pub.foldedIds.length;
+    const myTurnNow = Boolean(isMyBetTurn && !isFolded && !isEliminated);
+
+    const prev = prevFxRef.current;
+    prevFxRef.current = {
+      round: pub.round,
+      subPhase: pub.subPhase,
+      pot: pub.pot,
+      stakes: stakesNow,
+      openTotal,
+      foldedCount,
+      wasMyTurn: myTurnNow,
+    };
+
+    if (!prev) return;
+
+    const potAnchor = { x: 56, y: 54 };
+    const spawned: HiLoFlyingChip[] = [];
+    const batchStamp = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+    // 1. New round -> card deal + ante chips fly into pot
+    if (pub.round > prev.round) {
+      [0, 110, 220].forEach((ms) => {
+        window.setTimeout(() => soundEngine.play('card_deal'), ms);
+      });
+      room.players.forEach((pl, idx) => {
+        if (pub.eliminatedIds.includes(pl.id)) return;
+        const from = seatAnchors[pl.id] ?? { x: 50, y: 50 };
+        spawned.push({
+          id: `${batchStamp}-ante-${idx}`,
+          fromX: from.x,
+          fromY: from.y,
+          toX: potAnchor.x + ((idx % 3) - 1) * 3,
+          toY: potAnchor.y,
+          delayMs: idx * 70,
+        });
+      });
+      if (spawned.length > 0) {
+        window.setTimeout(() => soundEngine.play('chip'), 140);
+      }
+    } else if (pub.round === prev.round && pub.pot > prev.pot) {
+      // 2. Bet / Call / Raise chips fly from contributing seats into POT
+      let totalChipsSpawned = 0;
+      for (const pl of room.players) {
+        const delta = (stakesNow[pl.id] ?? 0) - (prev.stakes[pl.id] ?? 0);
+        if (delta > 0) {
+          const from = seatAnchors[pl.id] ?? { x: 50, y: 50 };
+          const chipCount = Math.min(5, delta);
+          for (let i = 0; i < chipCount; i++) {
+            spawned.push({
+              id: `${batchStamp}-bet-${pl.id}-${i}`,
+              fromX: from.x,
+              fromY: from.y,
+              toX: potAnchor.x + (i - (chipCount - 1) / 2) * 2.5,
+              toY: potAnchor.y + ((i % 2) * 2 - 1),
+              delayMs: totalChipsSpawned * 55,
+            });
+            totalChipsSpawned += 1;
+          }
+        }
+      }
+      const clinkCount = Math.min(3, Math.max(1, totalChipsSpawned));
+      for (let i = 0; i < clinkCount; i++) {
+        window.setTimeout(() => soundEngine.play('chip'), i * 75);
+      }
+    }
+
+    // 3. Showdown winner payout chips fly from POT to winners + win SFX
+    if (prev.subPhase !== 'REVEAL' && pub.subPhase === 'REVEAL' && pub.showdown) {
+      const winners = pub.showdown.filter((e) => e.wonChips > 0);
+      winners.forEach((w, wIdx) => {
+        const dest = seatAnchors[w.playerId] ?? { x: 50, y: 50 };
+        const count = Math.min(5, Math.max(2, Math.ceil(w.wonChips / 3)));
+        for (let i = 0; i < count; i++) {
+          spawned.push({
+            id: `${batchStamp}-win-${wIdx}-${i}`,
+            fromX: potAnchor.x,
+            fromY: potAnchor.y,
+            toX: dest.x,
+            toY: dest.y,
+            delayMs: 240 + i * 70,
+          });
+        }
+      });
+      if (winners.length > 0) {
+        window.setTimeout(() => soundEngine.play('chip_win'), 220);
+      }
+    }
+
+    // 4. Open card deal SFX (e.g. BET_2 third card)
+    if (pub.round === prev.round && openTotal > prev.openTotal && pub.subPhase !== 'REVEAL') {
+      soundEngine.play('card_deal');
+    }
+
+    // 5. Fold SFX
+    if (pub.round === prev.round && foldedCount > prev.foldedCount) {
+      soundEngine.play('fold');
+    }
+
+    // 6. Subtle turn chime when it becomes self's betting turn
+    if (myTurnNow && !prev.wasMyTurn) {
+      window.setTimeout(() => soundEngine.play('turn'), 120);
+    }
+
+    if (spawned.length > 0) {
+      const spawnTimer = window.setTimeout(() => {
+        setFlyingChips((cur) => [...cur.slice(-16), ...spawned]);
+      }, 0);
+      const cleanupIds = new Set(spawned.map((c) => c.id));
+      const cleanupTimer = window.setTimeout(() => {
+        setFlyingChips((cur) => cur.filter((c) => !cleanupIds.has(c.id)));
+      }, 1150);
+      return () => {
+        window.clearTimeout(spawnTimer);
+        window.clearTimeout(cleanupTimer);
+      };
+    }
+  }, [
+    pub.round,
+    pub.subPhase,
+    pub.pot,
+    pub.roundStakes,
+    pub.bets,
+    pub.openCards,
+    pub.foldedIds,
+    pub.eliminatedIds,
+    pub.showdown,
+    room.players,
+    seatAnchors,
+    isMyBetTurn,
+    isFolded,
+    isEliminated,
+  ]);
 
   const activePlayerName =
     room.players.find((p) => p.id === pub.activePlayerId)?.name ?? '玩家';
@@ -540,7 +747,7 @@ const EquationHiLoInner: React.FC<{
 
   const adjustRaise = (delta: number) => {
     if (maxRaise <= 0) return;
-    soundEngine.play('click');
+    soundEngine.play('chip');
     const next = Math.max(1, Math.min(maxRaise, raiseBy + delta));
     setRaiseState({ key: betTurnKey, amt: next });
   };
@@ -866,6 +1073,29 @@ const EquationHiLoInner: React.FC<{
       ) : (
       /* Teal-Cyan Casino Felt Table */
       <div className="hl-felt" data-compact={pub.subPhase === 'BUILD_EQ' ? 'true' : undefined}>
+        {/* Animated Flying Chips Layer (Ante, Bet/Raise, Showdown Payout) */}
+        {flyingChips.length > 0 && (
+          <div className="hl-flying-layer" aria-hidden="true">
+            {flyingChips.map((chip) => (
+              <span
+                key={chip.id}
+                className="hl-flying-chip"
+                style={
+                  {
+                    '--from-x': `${chip.fromX}%`,
+                    '--from-y': `${chip.fromY}%`,
+                    '--to-x': `${chip.toX}%`,
+                    '--to-y': `${chip.toY}%`,
+                    animationDelay: `${chip.delayMs}ms`,
+                  } as React.CSSProperties
+                }
+              >
+                <PurpleChipSvg className="hl-chip-lg" />
+              </span>
+            ))}
+          </div>
+        )}
+
         {pub.subPhase === 'REVEAL' && showdownGroups ? (
           <div className="hl-showdown-overlay">
             {showdownGroups.foldWin ? (
@@ -1039,7 +1269,12 @@ const EquationHiLoInner: React.FC<{
                   </div>
                   <div className="hl-pot-label-row">
                     <span className="hl-pot-word font-display">POT</span>
-                    <span className="hl-pot-val font-display tabular">{pub.pot}</span>
+                    <span
+                      key={`pot-${pub.pot}`}
+                      className="hl-pot-val hl-pot-bump font-display tabular"
+                    >
+                      {pub.pot}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -1322,7 +1557,7 @@ const EquationHiLoInner: React.FC<{
                   type="button"
                   className="hl-discard-btn font-display"
                   onClick={() => {
-                    soundEngine.play('lock');
+                    soundEngine.play('flip');
                     onAction({ type: 'DISCARD_OP', op });
                   }}
                 >
@@ -1352,7 +1587,7 @@ const EquationHiLoInner: React.FC<{
                         <span className="hl-bet-pay-text tabular">
                           本次下注 +{payForRaise}
                         </span>
-                        <GlowingChipStackSvg />
+                        <GlowingChipStackSvg count={payForRaise} />
                       </div>
                     </div>
 
@@ -1404,7 +1639,7 @@ const EquationHiLoInner: React.FC<{
                   type="button"
                   className="hl-act-btn hl-act-fold"
                   onClick={() => {
-                    soundEngine.play('click');
+                    soundEngine.play('fold');
                     onAction({ type: 'BET', move: 'fold' });
                   }}
                 >
@@ -1414,7 +1649,7 @@ const EquationHiLoInner: React.FC<{
                   type="button"
                   className="hl-act-btn hl-act-call"
                   onClick={() => {
-                    soundEngine.play('lock');
+                    soundEngine.play(toCall === 0 ? 'click' : 'chip');
                     onAction({
                       type: 'BET',
                       move: toCall === 0 ? 'check' : 'call',
@@ -1428,7 +1663,7 @@ const EquationHiLoInner: React.FC<{
                   className="hl-act-btn hl-act-raise"
                   disabled={maxRaise <= 0}
                   onClick={() => {
-                    soundEngine.play('lock');
+                    soundEngine.play('chip');
                     onAction({ type: 'BET', move: 'raise', raiseBy });
                   }}
                 >
