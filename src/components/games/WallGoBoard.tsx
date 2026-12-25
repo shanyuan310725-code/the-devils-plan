@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Hammer } from 'lucide-react';
 import type { PlayerProfile } from '../../../shared/types.ts';
 import { soundEngine } from '../../audio/soundEngine.ts';
+import { useColorblind } from '../../utils/colorVision.ts';
 import type { GameViewProps } from './BrainMassGames.tsx';
 import {
   NumberBallDrawStage,
@@ -102,6 +103,7 @@ export const WallGoBoard: React.FC<GameViewProps> = ({
 }) => {
   const pub = room.gamePublicView as WallGoPublicView | null;
   const priv = (room.gamePrivateView ?? {}) as WallGoPrivateView;
+  const [colorblind] = useColorblind();
 
   const [nowTs, setNowTs] = useState(() => Date.now());
   const [setupPickState, setSetupPickState] = useState<{
@@ -685,6 +687,7 @@ export const WallGoBoard: React.FC<GameViewProps> = ({
           {/* Pieces Layer (Glossy 3D Square & Circle Tokens) */}
           {renderedPieces.map((pc) => {
             const slot = colorSlotByPid[pc.ownerId] ?? 'blue';
+            const ownerOrder = pub.playerIds.indexOf(pc.ownerId) + 1;
             const ownerName = playerMap[pc.ownerId]?.name ?? '玩家';
             const kindZh = pc.kind === 'SQUARE' ? '方棋' : '圓棋';
             const isMine = pc.ownerId === selfId;
@@ -720,7 +723,13 @@ export const WallGoBoard: React.FC<GameViewProps> = ({
                       });
                     }
                   }}
-                />
+                >
+                  {colorblind && ownerOrder > 0 && (
+                    <span className="wg-piece-cb-num font-display" aria-hidden="true">
+                      {ownerOrder}
+                    </span>
+                  )}
+                </button>
               );
             }
 
@@ -733,7 +742,13 @@ export const WallGoBoard: React.FC<GameViewProps> = ({
                   pc.kind === 'SQUARE' ? 'wg-square' : 'wg-round'
                 }`}
                 style={posStyle}
-              />
+              >
+                {colorblind && ownerOrder > 0 && (
+                  <span className="wg-piece-cb-num font-display" aria-hidden="true">
+                    {ownerOrder}
+                  </span>
+                )}
+              </span>
             );
           })}
         </div>

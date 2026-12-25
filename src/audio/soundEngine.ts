@@ -14,6 +14,8 @@ export type SfxKind =
   | 'error'
   | 'boom'
   | 'urgent'
+  | 'coin_toss'
+  | 'coin_land'
   | 'fanfare';
 
 export type BgmMood = 'off' | 'lobby' | 'match' | 'urgent';
@@ -422,6 +424,21 @@ class SoundEngine {
         break;
       case 'urgent':
         tone(880, 860, 0.07, 'square', 0.13);
+        break;
+      case 'coin_toss':
+        // Metallic flick + shimmering harmonic ring in air
+        noiseBurst(0.03, 5200, 3.0, 0.16, 0);
+        tone(2950, 3420, 0.14, 'sine', 0.16, 0);
+        tone(4480, 4120, 0.22, 'triangle', 0.11, 0.015);
+        tone(6120, 5650, 0.16, 'sine', 0.07, 0.04);
+        break;
+      case 'coin_land':
+        // Weighted metallic clink on obsidian slate + resonant confirmation chord
+        noiseBurst(0.045, 3600, 2.2, 0.2, 0);
+        tone(1980, 1740, 0.08, 'triangle', 0.2, 0);
+        tone(2960, 2680, 0.11, 'sine', 0.14, 0.045);
+        tone(587.33, 587.33, 0.18, 'triangle', 0.2, 0.09);
+        tone(880, 880, 0.28, 'triangle', 0.22, 0.16);
         break;
       case 'fanfare':
         tone(440, 440, 0.14, 'triangle', 0.25, 0);

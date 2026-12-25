@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckIcon } from '@master/icons-react/20/soft';
 import type { ProjectedRoomView } from '../../../shared/types.ts';
 import { soundEngine } from '../../audio/soundEngine.ts';
+import { useColorblind } from '../../utils/colorVision.ts';
 import type { GameViewProps } from './BrainMassGames.tsx';
 
 type SecretCardColor = 'ivory' | 'cyan' | 'purple' | 'yellow' | 'lime';
@@ -52,6 +53,26 @@ const SECRET_COLOR_ZH: Record<SecretCardColor, string> = {
   yellow: '黃色',
   lime: '萊姆綠',
 };
+
+const SECRET_COLOR_SHORT: Record<SecretCardColor, string> = {
+  ivory: '白',
+  cyan: '青',
+  purple: '紫',
+  yellow: '黃',
+  lime: '綠',
+};
+
+const SECRET_CB_LEGEND: ReadonlyArray<{
+  color: SecretCardColor;
+  label: string;
+  swatch: string;
+}> = [
+  { color: 'ivory', label: '象牙白', swatch: '#f8fafc' },
+  { color: 'cyan', label: '青色', swatch: '#38bdf8' },
+  { color: 'purple', label: '紫色', swatch: '#c084fc' },
+  { color: 'yellow', label: '黃→橘', swatch: '#fb923c' },
+  { color: 'lime', label: '萊姆→青綠', swatch: '#2dd4bf' },
+];
 
 const SECRET_SHAPE_ZH: Record<SecretCardShape, string> = {
   square: '方形',
@@ -118,6 +139,7 @@ const SecretCodeInner: React.FC<{
   controllerOnly?: boolean;
   onAction: (action: Record<string, unknown>) => void;
 }> = ({ pub, priv, room, isTv, canAct, controllerOnly, onAction }) => {
+  const [colorblind] = useColorblind();
   const [selectedLetters, setSelectedLetters] = useState<string[]>([]);
   const [memos, setMemos] = useState<Record<string, CardMemo>>({});
   const [checkedConds, setCheckedConds] = useState<Record<number, boolean>>({});
@@ -548,6 +570,11 @@ const SecretCodeInner: React.FC<{
                       <span className="sc-card-letter">{card.letter}</span>
                       <span className="sc-card-number">{card.num}</span>
                       <SecretCardShapeSvg shape={card.shape} />
+                      {colorblind && (
+                        <span className="sc-card-cb-tag" aria-hidden="true">
+                          {SECRET_COLOR_SHORT[card.color]}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -639,6 +666,21 @@ const SecretCodeInner: React.FC<{
                   </button>
                 )}
               </div>
+
+              {colorblind && (
+                <div className="sc-cb-legend" aria-label="紅綠色弱配色對照">
+                  {SECRET_CB_LEGEND.map((item) => (
+                    <span key={item.color} className="sc-cb-legend-item">
+                      <span
+                        className="sc-cb-swatch"
+                        style={{ background: item.swatch }}
+                        aria-hidden="true"
+                      />
+                      <span>{item.label}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
 
               <ol className="sc-cond-list">
                 {pub.conditions.map((text, idx) => {

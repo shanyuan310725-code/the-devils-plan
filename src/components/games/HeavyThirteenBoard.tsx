@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Crown } from 'lucide-react';
 import type { PlayerProfile } from '../../../shared/types.ts';
 import { soundEngine } from '../../audio/soundEngine.ts';
+import { useColorblind } from '../../utils/colorVision.ts';
 import type { GameViewProps } from './BrainMassGames.tsx';
+import { CoinTossStage, type PublicCoinTossView } from './CoinTossStage.tsx';
 
 type BaseColor = 'RED' | 'GREEN' | 'BLUE';
 type ChipColor = BaseColor | 'RAINBOW';
@@ -35,10 +37,11 @@ interface Heavy13LastEvent {
 interface Heavy13PublicView {
   round: number;
   maxRounds: number;
-  subPhase: 'SUBMIT' | 'PLACE' | 'REVEAL';
+  subPhase: 'COIN_TOSS' | 'SUBMIT' | 'PLACE' | 'REVEAL';
   phaseStartedAt?: number;
   phaseEndsAt: number;
   startPlayerIndex: number;
+  coinToss?: PublicCoinTossView | null;
   pedestals: Record<BaseColor, number[]>;
   pedestalBlocks?: Record<BaseColor, Heavy13PedestalBlock[]>;
   submittedIds: string[];
@@ -93,12 +96,21 @@ const FIXED_CHIP_SLOTS: ReadonlyArray<{
 const PEDESTALS: ReadonlyArray<{
   key: BaseColor;
   label: string;
+  shortLabel: string;
+  glyph: string;
   cssVar: string;
 }> = [
-  { key: 'RED', label: '紅色底座', cssVar: 'var(--h13-red)' },
-  { key: 'GREEN', label: '綠色底座', cssVar: 'var(--h13-green)' },
-  { key: 'BLUE', label: '藍色底座', cssVar: 'var(--h13-blue)' },
+  { key: 'RED', label: '紅色底座', shortLabel: '紅', glyph: '▲', cssVar: 'var(--h13-red)' },
+  { key: 'GREEN', label: '綠色底座', shortLabel: '綠', glyph: '◆', cssVar: 'var(--h13-green)' },
+  { key: 'BLUE', label: '藍色底座', shortLabel: '藍', glyph: '●', cssVar: 'var(--h13-blue)' },
 ];
+
+const CHIP_CB_GLYPH: Record<ChipColor, string> = {
+  RED: '▲',
+  GREEN: '◆',
+  BLUE: '●',
+  RAINBOW: '★',
+};
 
 const FaceDownMiniCardSvg: React.FC = () => (
   <svg viewBox="0 0 24 34" className="h13-mini-card-back-svg" aria-hidden="true">
@@ -248,11 +260,14 @@ const AtlasPedestalSvg: React.FC<{ colorVar: string }> = ({ colorVar }) => (
 const ChipSwatch: React.FC<{
   color: ChipColor;
   size?: 'sm' | 'md';
-}> = ({ color, size = 'md' }) => (
+  colorblind?: boolean;
+}> = ({ color, size = 'md', colorblind = false }) => (
   <span
     className={`h13-chip-circle h13-chip-${color.toLowerCase()} h13-chip-${size}`}
     aria-hidden="true"
-  />
+  >
+    {colorblind && <span className="h13-chip-cb-glyph">{CHIP_CB_GLYPH[color]}</span>}
+  </span>
 );
 
 export const HeavyThirteenBoard: React.FC<GameViewProps> = ({
@@ -264,6 +279,7 @@ export const HeavyThirteenBoard: React.FC<GameViewProps> = ({
 }) => {
   const pub = room.gamePublicView as Heavy13PublicView | null;
   const priv = (room.gamePrivateView ?? {}) as Heavy13PrivateView;
+  const [colorblind] = useColorblind();
 
   const [selectionState, setSelectionState] = useState<{
     round: number;
@@ -305,6 +321,22 @@ export const HeavyThirteenBoard: React.FC<GameViewProps> = ({
   }, [room.players]);
 
   if (!pub) return null;
+
+  if (pub.subPhase === 'COIN_TOSS' && pub.coinToss) {
+    return (
+      <CoinTossStage
+        title="沉重的 13 · 先手標記擲幣"
+        subtitle="正在擲金幣決定第 1 輪的先手標記持有人…"
+        mode="roster"
+        winnerRoleLabel="先手標記"
+        coin={pub.coinToss}
+        players={room.players}
+        selfId={room.selfId}
+        isTv={isTv}
+        controllerOnly={controllerOnly}
+      />
+    );
+  }
 
   const n = room.players.length;
   const startIdx = n > 0 ? pub.startPlayerIndex % n : 0;
@@ -589,7 +621,7 @@ export const HeavyThirteenBoard: React.FC<GameViewProps> = ({
                       className="h13-mini-revealed"
                       data-placed={roundCard.status === 'PLACED' ? 'true' : 'false'}
                     >
-                      <ChipSwatch color={roundCard.chip} size="sm" />
+                      <ChipSwatch color={roundCard.chip} size="sm" colorblind={colorblind} />
                       <span className="h13-mini-rock font-display">
                         {roundCard.rock}
                       </span>
@@ -684,6 +716,17 @@ export const HeavyThirteenBoard: React.FC<GameViewProps> = ({
                     })}
                   </span>
                   <AtlasPedestalSvg colorVar={ped.cssVar} />
+                  {colorblind && (
+                    <span
+                      className="h13-pedestal-cb-tag"
+                      style={{ borderColor: ped.cssVar }}
+                    >
+                      <span className="h13-pedestal-cb-glyph" style={{ color: ped.cssVar }}>
+                        {ped.glyph}
+                      </span>
+                      <span>{ped.shortLabel}</span>
+                    </span>
+                  )}
                 </>
               );
 
@@ -843,7 +886,7 @@ export const HeavyThirteenBoard: React.FC<GameViewProps> = ({
                         }));
                       }}
                     >
-                      <ChipSwatch color={slot.color} size="md" />
+                      <ChipSwatch color={slot.color} size="md" colorblind={colorblind} />
                     </button>
                   );
                 })}

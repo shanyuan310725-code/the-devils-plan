@@ -317,13 +317,38 @@ export const HostControlDrawer: React.FC<HostDrawerProps> = ({
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                 <button
+                  id="btn-toggle-colorblind"
                   type="button"
+                  aria-pressed={colorblind}
                   className="btn-dp-secondary"
-                  style={{ justifyContent: 'flex-start', padding: '9px 13px', fontSize: '0.82rem' }}
-                  onClick={onToggleColorblind}
+                  style={{
+                    justifyContent: 'space-between',
+                    padding: '9px 13px',
+                    fontSize: '0.82rem',
+                    borderColor: colorblind ? 'rgba(56, 189, 248, 0.65)' : undefined,
+                    background: colorblind ? 'rgba(56, 189, 248, 0.14)' : undefined,
+                  }}
+                  onClick={() => {
+                    soundEngine.play('click');
+                    onToggleColorblind();
+                  }}
                 >
-                  <Palette size={15} />
-                  <span>{colorblind ? '紅綠色弱友善模式：開' : '紅綠色弱友善模式：關'}</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <Palette size={15} color={colorblind ? '#38bdf8' : undefined} />
+                    <span>紅綠色弱友善模式</span>
+                  </span>
+                  <span
+                    style={{
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: 999,
+                      background: colorblind ? 'rgba(56, 189, 248, 0.25)' : 'rgba(255, 255, 255, 0.08)',
+                      color: colorblind ? '#7dd3fc' : 'var(--text-muted)',
+                    }}
+                  >
+                    {colorblind ? '已開啟' : '關閉'}
+                  </span>
                 </button>
                 <button
                   type="button"

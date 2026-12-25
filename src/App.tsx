@@ -20,6 +20,7 @@ import {
   MatchBoardRouter,
 } from './components/games/MatchBoardRouter.tsx';
 import { useRoomSocket } from './hooks/useRoomSocket.ts';
+import { useColorblind } from './utils/colorVision.ts';
 
 function parseRoute(pathname: string):
   | { view: 'LANDING' }
@@ -59,17 +60,13 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
     takeoverSession,
   } = useRoomSocket(roomCode, mode);
 
-  const [colorblind, setColorblind] = useState(false);
+  const [colorblind, , toggleColorblind] = useColorblind();
   const [muted, setMuted] = useState(() => soundEngine.muted);
   const [hideEmotes, setHideEmotes] = useState(false);
   const [standingsOpen, setStandingsOpen] = useState(false);
   const [controlDrawerOpen, setControlDrawerOpen] = useState(false);
   const [remainingSec, setRemainingSec] = useState<number | null>(null);
   const [totalSec, setTotalSec] = useState<number>(30);
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-colorblind', colorblind ? 'true' : 'false');
-  }, [colorblind]);
 
   useEffect(() => {
     if (roomState?.timer) {
@@ -449,7 +446,7 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
           room={roomState}
           isHostControl={isHostControl}
           colorblind={colorblind}
-          onToggleColorblind={() => setColorblind((v) => !v)}
+          onToggleColorblind={toggleColorblind}
           muted={muted}
           onToggleMute={() => {
             const next = !muted;
@@ -599,7 +596,7 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
         room={roomState}
         isHostControl={isHostControl}
         colorblind={colorblind}
-        onToggleColorblind={() => setColorblind((v) => !v)}
+        onToggleColorblind={toggleColorblind}
         muted={muted}
         onToggleMute={() => {
           const next = !muted;

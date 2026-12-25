@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, ChevronRight, Delete, Dices, Eye, EyeOff, Lock, X } from 'lucide-react';
 import { validateTrafficLightEquation } from '../../../shared/traffic-light-math.ts';
 import { soundEngine } from '../../audio/soundEngine';
+import { useColorblind } from '../../utils/colorVision.ts';
 import type { GameViewProps } from './BrainMassGames.tsx';
 
 type LampColor = 'G' | 'Y' | 'R';
@@ -115,7 +116,7 @@ export const TrafficLightBoard: React.FC<GameViewProps> = ({
   const priv = (room.gamePrivateView ?? {}) as TrafficLightPrivateView;
 
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [colorblind, setColorblind] = useState(false);
+  const [colorblind, , toggleColorblind] = useColorblind();
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [oppDrawerOpen, setOppDrawerOpen] = useState(false);
   const [secretRevealedOnCtrl, setSecretRevealedOnCtrl] = useState(false);
@@ -438,15 +439,21 @@ export const TrafficLightBoard: React.FC<GameViewProps> = ({
   const renderLegend = () => (
     <div className="etl-legend">
       <span className="etl-leg-item">
-        <span className="etl-leg-swatch" data-lamp="R" data-cb={colorblind ? 'true' : undefined} />
+        <span className="etl-leg-swatch" data-lamp="R" data-cb={colorblind ? 'true' : undefined}>
+          {colorblind ? '✕' : null}
+        </span>
         <span>不包含</span>
       </span>
       <span className="etl-leg-item">
-        <span className="etl-leg-swatch" data-lamp="Y" data-cb={colorblind ? 'true' : undefined} />
+        <span className="etl-leg-swatch" data-lamp="Y" data-cb={colorblind ? 'true' : undefined}>
+          {colorblind ? '◆' : null}
+        </span>
         <span>位置不符</span>
       </span>
       <span className="etl-leg-item">
-        <span className="etl-leg-swatch" data-lamp="G" data-cb={colorblind ? 'true' : undefined} />
+        <span className="etl-leg-swatch" data-lamp="G" data-cb={colorblind ? 'true' : undefined}>
+          {colorblind ? '●' : null}
+        </span>
         <span>位置正確</span>
       </span>
       <button
@@ -457,7 +464,7 @@ export const TrafficLightBoard: React.FC<GameViewProps> = ({
         title={colorblind ? '關閉紅綠色弱模式' : '開啟紅綠色弱模式（灰／橘／藍）'}
         onClick={() => {
           soundEngine.play('click');
-          setColorblind((v) => !v);
+          toggleColorblind();
         }}
       >
         {colorblind ? <EyeOff size={15} /> : <Eye size={15} />}

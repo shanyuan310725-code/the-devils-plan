@@ -1,7 +1,13 @@
 import type { PlayerProfile } from '../../shared/types.ts';
+import {
+  COIN_TOSS_MS,
+  type CoinTossState,
+  createCoinToss,
+  projectPublicCoinToss,
+} from './coin-toss.ts';
 import type { GameRankEntry, ServerGameCartridge } from './types.ts';
 
-export type PointGomokuSubPhase = 'SELECT' | 'BID' | 'REVEAL';
+export type PointGomokuSubPhase = 'COIN_TOSS' | 'SELECT' | 'BID' | 'REVEAL';
 
 export interface GridPoint {
   x: number;
@@ -30,6 +36,7 @@ export interface PointGomokuState {
   phaseEndsAt: number;
   seatIds: string[];
   chooserId: string;
+  coinToss: CoinTossState | null;
   board: (string | null)[];
   selectedCells: GridPoint[] | null;
   points: Record<string, number>;
@@ -536,19 +543,20 @@ export const pointGomokuCartridge: ServerGameCartridge<PointGomokuState> = {
       stoneCounts[pid] = 0;
     }
 
-    const phaseEndsAt = now + SELECT_MS;
+    const coinToss = createCoinToss(rawIds, chooserId, now, COIN_TOSS_MS);
     return {
       state: {
         round: 1,
         rematchCount: 0,
         pendingRematch: false,
         size: BOARD_SIZE,
-        subPhase: 'SELECT',
+        subPhase: 'COIN_TOSS',
         phaseStartedAt: now,
-        phaseDurationMs: SELECT_MS,
-        phaseEndsAt,
+        phaseDurationMs: COIN_TOSS_MS,
+        phaseEndsAt: coinToss.endsAt,
         seatIds,
         chooserId,
+        coinToss,
         board: Array.from({ length: BOARD_SIZE * BOARD_SIZE }, () => null),
         selectedCells: null,
         points,
@@ -560,8 +568,8 @@ export const pointGomokuCartridge: ServerGameCartridge<PointGomokuState> = {
         gameEnded: false,
       },
       finished: false,
-      nextAlarmAt: phaseEndsAt,
-      announcement: `第 1 回合開始，經擲硬幣決定由 ${getPlayerName(players, chooserId)}（黑棋）擔任選擇玩家，請選出連續的 3 個空點。`,
+      nextAlarmAt: coinToss.endsAt,
+      announcement: '正在擲硬幣決定第 1 回合的先手選擇玩家…',
     };
   },
 
@@ -676,6 +684,20 @@ export const pointGomokuCartridge: ServerGameCartridge<PointGomokuState> = {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
 
+    if (state.subPhase === 'COIN_TOSS') {
+      state.coinToss = null;
+      state.subPhase = 'SELECT';
+      state.phaseStartedAt = now;
+      state.phaseDurationMs = SELECT_MS;
+      state.phaseEndsAt = now + SELECT_MS;
+      return {
+        state,
+        finished: false,
+        nextAlarmAt: state.phaseEndsAt,
+        announcement: `第 1 回合開始，經擲硬幣決定由 ${getPlayerName(players, state.chooserId)}（黑棋）擔任選擇玩家，請選出連續的 3 個空點。`,
+      };
+    }
+
     if (state.subPhase === 'SELECT') {
       const oppId = getNonChooserId(state);
       const autoLine = pickSmartThreeLine(state.board, state.chooserId, oppId);
@@ -756,6 +778,7 @@ export const pointGomokuCartridge: ServerGameCartridge<PointGomokuState> = {
       phaseEndsAt: state.phaseEndsAt,
       seatIds: state.seatIds,
       chooserId: state.chooserId,
+      coinToss: projectPublicCoinToss(state.coinToss),
       board: state.board,
       selectedCells: state.selectedCells,
       bidSubmittedIds: Object.keys(state.bids),

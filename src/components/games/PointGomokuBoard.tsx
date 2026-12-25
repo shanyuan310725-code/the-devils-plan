@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, Eye, EyeOff, Lock, Maximize2, Minimize2, Minus, Plus, RotateCcw } from 'lucide-react';
 import { soundEngine } from '../../audio/soundEngine';
 import type { GameViewProps } from './BrainMassGames.tsx';
+import { CoinTossStage, type PublicCoinTossView } from './CoinTossStage.tsx';
 
 interface GridPoint {
   x: number;
@@ -22,12 +23,13 @@ interface GomokuWinningLine {
 interface PointGomokuPublicView {
   round: number;
   size: number;
-  subPhase: 'SELECT' | 'BID' | 'REVEAL';
+  subPhase: 'COIN_TOSS' | 'SELECT' | 'BID' | 'REVEAL';
   phaseStartedAt?: number;
   phaseDurationMs?: number;
   phaseEndsAt: number;
   seatIds: string[];
   chooserId: string;
+  coinToss?: PublicCoinTossView | null;
   board: Array<string | null>;
   selectedCells: GridPoint[] | null;
   bidSubmittedIds: string[];
@@ -102,6 +104,23 @@ export const PointGomokuBoard: React.FC<GameViewProps> = ({
   }, []);
 
   if (!pub) return null;
+
+  if (pub.subPhase === 'COIN_TOSS' && pub.coinToss) {
+    return (
+      <CoinTossStage
+        title="點數五子棋 · 先手擲幣"
+        subtitle="正在擲硬幣決定第 1 回合選擇玩家（黑棋）…"
+        mode="duel"
+        winnerRoleLabel="先手 · 黑棋"
+        loserRoleLabel="後手 · 白棋"
+        coin={pub.coinToss}
+        players={room.players}
+        selfId={room.selfId}
+        isTv={isTv}
+        controllerOnly={controllerOnly}
+      />
+    );
+  }
 
   const size = pub.size || 19;
   const blackId = pub.seatIds[0] ?? '';
