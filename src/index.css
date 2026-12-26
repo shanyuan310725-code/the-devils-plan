@@ -13826,8 +13826,35 @@ button:disabled {
 
 @media (min-width: 900px) {
   .cj-arena-grid {
-    grid-template-columns: minmax(0, 470px) minmax(0, 1fr);
-    gap: 16px;
+    grid-template-columns: minmax(0, 460px) minmax(0, 1.2fr);
+    gap: 18px;
+  }
+
+  .cj-arena-grid[data-tv='true'] {
+    grid-template-columns: minmax(0, 500px) minmax(0, 1.25fr);
+    gap: 22px;
+    align-items: stretch;
+  }
+}
+
+.cj-wide-seat-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 156px;
+  gap: 14px;
+  align-items: center;
+  padding: 14px 16px;
+}
+
+.cj-arena-grid[data-tv='true'] .cj-wide-seat-card {
+  grid-template-columns: minmax(0, 1fr) 176px;
+  padding: 16px 18px;
+}
+
+@media (max-width: 560px) {
+  .cj-wide-seat-card {
+    grid-template-columns: minmax(0, 1fr) 124px;
+    gap: 10px;
+    padding: 10px 12px;
   }
 }
 

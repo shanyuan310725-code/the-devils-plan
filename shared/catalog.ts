@@ -259,7 +259,7 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
     originTag: '魔鬼的計謀3',
     category: '視覺圖像記憶',
     minPlayers: 2,
-    maxPlayers: 4,
+    maxPlayers: 16,
     playable: true,
     supportsTeam: false,
     matchKinds: ['MAIN_MATCH', 'PRISON_MATCH', 'QUICK_MATCH'],
