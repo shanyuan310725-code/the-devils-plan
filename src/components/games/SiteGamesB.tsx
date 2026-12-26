@@ -1589,8 +1589,18 @@ const CardJanggiGrid: React.FC<{
     : 'radial-gradient(circle at 35% 30%, #fca5a5 0%, #ef4444 55%, #991b1b 100%)';
 
   return (
-    <div className="dp-table-wood" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.75rem', color: 'var(--text-secondary)', gap: 8 }}>
+    <div
+      className="dp-table-wood"
+      style={{
+        padding: 14,
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'space-between',
+        gap: 10,
+        flex: 1,
+      }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', color: 'var(--text-secondary)', gap: 8 }}>
         <span>吃掉對手大棋，或己方大棋抵達對手起始格即勝</span>
         <span className="font-mono tabular" style={{ color: 'var(--gold-300)', fontWeight: 700, whiteSpace: 'nowrap' }}>
           步數 {pub.stepCount} / {pub.maxSteps}
@@ -1601,10 +1611,9 @@ const CardJanggiGrid: React.FC<{
         style={{
           display: 'grid',
           gridTemplateColumns: `repeat(${pub.cols}, minmax(0, 1fr))`,
-          gap: 5,
-          maxWidth: 440,
+          gap: 6,
           width: '100%',
-          margin: '0 auto',
+          margin: 'auto 0',
         }}
       >
         {Array.from({ length: pub.rows }, (_, row) =>
@@ -1797,7 +1806,7 @@ export const CardJanggiBoard: React.FC<GameViewProps> = ({
   return (
     <div className="cj-arena-grid" data-tv={isTv ? 'true' : undefined}>
       {/* Left Column: 6x5 Board */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
+      <div className="cj-col-stretch" style={{ gap: 10 }}>
         <CardJanggiGrid
           key={`janggi-${pub.gameNumber}-${pub.subPhase}-${pub.stepCount}-${pub.activePlayerId}`}
           pub={pub}
@@ -1833,7 +1842,7 @@ export const CardJanggiBoard: React.FC<GameViewProps> = ({
       </div>
 
       {/* Right Column: Scoreboard, Revealed Cards, Order Builder & Controls */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: isTv ? 12 : 10, minWidth: 0 }}>
+      <div className="cj-col-stretch" style={{ gap: isTv ? 12 : 10 }}>
         {/* Header Bar */}
         <div
           className="dp-stone-card"
@@ -2179,7 +2188,9 @@ export const CardJanggiBoard: React.FC<GameViewProps> = ({
               padding: '14px 16px',
               display: 'flex',
               flexDirection: 'column',
+              justifyContent: 'center',
               gap: 6,
+              flex: 1,
             }}
           >
             <span style={{ fontSize: '0.76rem', letterSpacing: '0.12em', color: 'var(--gold-300)', fontWeight: 800 }}>
