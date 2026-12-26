@@ -2149,7 +2149,10 @@ const WorldFlagsPickInner: React.FC<{
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
-          gap: isTv ? 10 : 7,
+          gap: isTv ? 9 : 7,
+          maxWidth: isTv ? 760 : 650,
+          width: '100%',
+          margin: '0 auto',
         }}
       >
         {gridFlags.map((flag) => {
