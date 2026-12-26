@@ -1,10 +1,21 @@
 import type { PlayerProfile } from '../../shared/types.ts';
+import {
+  type CoinTossState,
+  createCoinToss,
+  projectPublicCoinToss,
+} from './coin-toss.ts';
 import type { GameRankEntry, ServerGameCartridge } from './types.ts';
 
 export type JanggiSide = 'red' | 'blue';
 export type JanggiPieceKind = 'big' | 'small';
 export type AnimalCard = 'rat' | 'monkey' | 'elephant' | 'giraffe' | 'horse';
-export type CardJanggiSubPhase = 'ORDER_INIT' | 'MOVE' | 'REORDER' | 'GAME_REVEAL';
+export type CardJanggiSubPhase =
+  | 'COIN_TOSS'
+  | 'ORDER_INIT'
+  | 'MOVE'
+  | 'FORCING'
+  | 'REORDER'
+  | 'GAME_REVEAL';
 
 export interface JanggiPiece {
   id: string;
@@ -36,14 +47,18 @@ export interface CardJanggiState {
   targetWins: number;
   subPhase: CardJanggiSubPhase;
   phaseEndsAt: number;
+  coinToss: CoinTossState | null;
   cols: number;
   rows: number;
   redPlayerId: string;
   bluePlayerId: string;
   firstPlayerId: string;
   activePlayerId: string;
+  forcingActorId: string | null;
+  forcedTargetId: string | null;
   reorderPlayerId: string | null;
   pendingNextPlayerId: string | null;
+  replaySameFirst: boolean;
   stepCount: number;
   maxSteps: number;
   pieces: JanggiPiece[];
@@ -62,6 +77,7 @@ const TARGET_WINS = 2;
 const MAX_STEPS = 60;
 const ORDER_INIT_MS = 60000;
 const MOVE_MS = 90000;
+const FORCING_MS = 30000;
 const REORDER_MS = 45000;
 const GAME_REVEAL_MS = 5000;
 
@@ -260,10 +276,14 @@ function neededOrderCount(state: CardJanggiState, playerId: string): number {
 }
 
 function startNewGame(state: CardJanggiState, firstPlayerId: string, now: number): void {
+  state.coinToss = null;
   state.firstPlayerId = firstPlayerId;
   state.activePlayerId = firstPlayerId;
+  state.forcingActorId = null;
+  state.forcedTargetId = null;
   state.reorderPlayerId = null;
   state.pendingNextPlayerId = null;
+  state.replaySameFirst = false;
   state.stepCount = 0;
   state.pieces = createInitialPieces();
   state.queues = {
@@ -283,13 +303,20 @@ function startNewGame(state: CardJanggiState, firstPlayerId: string, now: number
 
 function finishSingleGame(
   state: CardJanggiState,
-  winnerId: string,
+  winnerId: string | null,
   summary: string,
   now: number
 ): void {
-  state.gameWins[winnerId] = (state.gameWins[winnerId] ?? 0) + 1;
+  if (winnerId) {
+    state.gameWins[winnerId] = (state.gameWins[winnerId] ?? 0) + 1;
+    state.replaySameFirst = false;
+  } else {
+    state.replaySameFirst = true;
+  }
   state.lastGameSummary = summary;
   state.subPhase = 'GAME_REVEAL';
+  state.forcingActorId = null;
+  state.forcedTargetId = null;
   state.reorderPlayerId = null;
   state.pendingNextPlayerId = null;
   state.phaseEndsAt = now + GAME_REVEAL_MS;
@@ -298,7 +325,7 @@ function finishSingleGame(
 function resolveStepLimitWinner(
   state: CardJanggiState,
   players: PlayerProfile[]
-): { winnerId: string; summary: string } {
+): { winnerId: string | null; summary: string } {
   const redPieces = state.pieces.filter((p) => p.side === 'red');
   const bluePieces = state.pieces.filter((p) => p.side === 'blue');
 
@@ -329,10 +356,9 @@ function resolveStepLimitWinner(
     };
   }
 
-  const secondPlayerId = getOpponentId(state, state.firstPlayerId);
   return {
-    winnerId: secondPlayerId,
-    summary: `已達 ${MAX_STEPS} 步且子數與大棋距離皆相同，由後手 ${playerName(players, secondPlayerId)} 獲勝。`,
+    winnerId: null,
+    summary: `已達 ${MAX_STEPS} 步且剩餘棋子與大棋距離皆相同，局勢相當，將以相同先攻重新進行本局。`,
   };
 }
 
@@ -343,6 +369,8 @@ function advanceAfterCardUsed(
   now: number
 ): void {
   const nextPlayerId = getOpponentId(state, actorId);
+  state.forcingActorId = null;
+  state.forcedTargetId = null;
 
   if (state.stepCount >= state.maxSteps) {
     const { winnerId, summary } = resolveStepLimitWinner(state, players);
@@ -361,6 +389,7 @@ function advanceAfterCardUsed(
     return;
   }
 
+  state.subPhase = 'MOVE';
   state.revealedCards[actorId] = remaining[0];
   state.activePlayerId = nextPlayerId;
   state.phaseEndsAt = now + MOVE_MS;
@@ -444,21 +473,26 @@ export const cardJanggiCartridge: ServerGameCartridge<CardJanggiState> = {
     const redPlayerId = players[0]?.id ?? '';
     const bluePlayerId = players[1]?.id ?? redPlayerId;
     const firstPlayerId = Math.random() < 0.5 ? redPlayerId : bluePlayerId;
+    const coinToss = createCoinToss([redPlayerId, bluePlayerId], firstPlayerId, now);
 
     const state: CardJanggiState = {
       gameNumber: 1,
       maxGames: MAX_GAMES,
       targetWins: TARGET_WINS,
-      subPhase: 'ORDER_INIT',
-      phaseEndsAt: now + ORDER_INIT_MS,
+      subPhase: 'COIN_TOSS',
+      phaseEndsAt: coinToss.endsAt,
+      coinToss,
       cols: COLS,
       rows: ROWS,
       redPlayerId,
       bluePlayerId,
       firstPlayerId,
       activePlayerId: firstPlayerId,
+      forcingActorId: null,
+      forcedTargetId: null,
       reorderPlayerId: null,
       pendingNextPlayerId: null,
+      replaySameFirst: false,
       stepCount: 0,
       maxSteps: MAX_STEPS,
       pieces: createInitialPieces(),
@@ -483,7 +517,7 @@ export const cardJanggiCartridge: ServerGameCartridge<CardJanggiState> = {
       state,
       finished: false,
       nextAlarmAt: state.phaseEndsAt,
-      announcement: `卡牌韓國象棋第 1 局開始。由 ${playerName(players, firstPlayerId)} 先手，請雙方安排動物移動卡順序。`,
+      announcement: '卡牌韓國象棋開始，正在擲硬幣決定第 1 局先攻玩家。',
     };
   },
 
@@ -520,7 +554,7 @@ export const cardJanggiCartridge: ServerGameCartridge<CardJanggiState> = {
           state,
           finished: false,
           nextAlarmAt: state.phaseEndsAt,
-          announcement: `雙方首張移動卡已公開，由 ${playerName(players, state.firstPlayerId)} 開始行棋。`,
+          announcement: `雙方首張行棋卡已公開，由 ${playerName(players, state.firstPlayerId)} 開始行棋。`,
         };
       }
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
@@ -550,14 +584,18 @@ export const cardJanggiCartridge: ServerGameCartridge<CardJanggiState> = {
       };
     }
 
-    if (state.subPhase === 'MOVE') {
-      if (playerId !== state.activePlayerId) {
+    if (state.subPhase === 'MOVE' || state.subPhase === 'FORCING') {
+      const isForcing = state.subPhase === 'FORCING';
+      const expectedActor = isForcing ? state.forcingActorId : state.activePlayerId;
+      const pieceOwnerId = isForcing ? state.forcedTargetId : state.activePlayerId;
+
+      if (!expectedActor || !pieceOwnerId || playerId !== expectedActor) {
         return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
       }
 
-      if (type === 'SURRENDER_GAME') {
+      if (!isForcing && type === 'SURRENDER_GAME') {
         const winnerId = getOpponentId(state, playerId);
-        const summary = `${playerName(players, playerId)} 宣告認輸，${playerName(players, winnerId)} 贏得第 ${state.gameNumber} 局。`;
+        const summary = `${playerName(players, playerId)} 棄權本局，${playerName(players, winnerId)} 贏得第 ${state.gameNumber} 局。`;
         finishSingleGame(state, winnerId, summary, now);
         return {
           state,
@@ -567,22 +605,22 @@ export const cardJanggiCartridge: ServerGameCartridge<CardJanggiState> = {
         };
       }
 
-      const side = getSide(state, playerId);
-      const currentCard = state.queues[playerId]?.[0] ?? null;
+      const side = getSide(state, pieceOwnerId);
+      const currentCard = state.queues[pieceOwnerId]?.[0] ?? null;
       const legalMoves = getLegalMovesForCard(state.pieces, side, currentCard);
 
       if (type === 'PASS_NO_MOVE') {
         if (legalMoves.length > 0 || !currentCard) {
           return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
         }
-        state.queues[playerId].shift();
+        state.queues[pieceOwnerId].shift();
         state.stepCount += 1;
-        advanceAfterCardUsed(state, playerId, players, now);
+        advanceAfterCardUsed(state, pieceOwnerId, players, now);
         return {
           state,
           finished: false,
           nextAlarmAt: state.phaseEndsAt,
-          announcement: `${playerName(players, playerId)} 的「${CARD_NAMES[currentCard]}」無合法步可走，棄牌換手。`,
+          announcement: `${playerName(players, pieceOwnerId)} 的「${CARD_NAMES[currentCard]}」無合法步可走，棄牌換手。`,
         };
       }
 
@@ -614,10 +652,10 @@ export const cardJanggiCartridge: ServerGameCartridge<CardJanggiState> = {
 
         piece.col = col;
         piece.row = row;
-        state.queues[playerId].shift();
+        state.queues[pieceOwnerId].shift();
         state.stepCount += 1;
         state.lastMove = {
-          playerId,
+          playerId: pieceOwnerId,
           card: currentCard,
           fromCol,
           fromRow,
@@ -627,8 +665,8 @@ export const cardJanggiCartridge: ServerGameCartridge<CardJanggiState> = {
         };
 
         if (capturedPiece && capturedPiece.kind === 'big') {
-          const summary = `${playerName(players, playerId)} 捕獲對方大棋，贏得第 ${state.gameNumber} 局。`;
-          finishSingleGame(state, playerId, summary, now);
+          const summary = `${playerName(players, pieceOwnerId)} 吃掉對手大棋子，贏得第 ${state.gameNumber} 局。`;
+          finishSingleGame(state, pieceOwnerId, summary, now);
           return {
             state,
             finished: false,
@@ -639,8 +677,8 @@ export const cardJanggiCartridge: ServerGameCartridge<CardJanggiState> = {
 
         const goal = getGoalCell(side);
         if (piece.kind === 'big' && piece.col === goal.col && piece.row === goal.row) {
-          const summary = `${playerName(players, playerId)} 的大棋抵達對方大棋起點，贏得第 ${state.gameNumber} 局。`;
-          finishSingleGame(state, playerId, summary, now);
+          const summary = `${playerName(players, pieceOwnerId)} 的大棋子抵達對手大棋子起始格，贏得第 ${state.gameNumber} 局。`;
+          finishSingleGame(state, pieceOwnerId, summary, now);
           return {
             state,
             finished: false,
@@ -649,7 +687,7 @@ export const cardJanggiCartridge: ServerGameCartridge<CardJanggiState> = {
           };
         }
 
-        advanceAfterCardUsed(state, playerId, players, now);
+        advanceAfterCardUsed(state, pieceOwnerId, players, now);
         return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
       }
     }
@@ -658,6 +696,10 @@ export const cardJanggiCartridge: ServerGameCartridge<CardJanggiState> = {
   },
 
   runBots(state, bots, allPlayers, now) {
+    if (state.subPhase === 'COIN_TOSS') {
+      return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    }
+
     if (state.subPhase === 'ORDER_INIT') {
       for (const bot of bots) {
         if (
@@ -721,12 +763,56 @@ export const cardJanggiCartridge: ServerGameCartridge<CardJanggiState> = {
       );
     }
 
+    if (state.subPhase === 'FORCING' && state.forcingActorId && state.forcedTargetId) {
+      const bot = bots.find((b) => b.id === state.forcingActorId);
+      if (!bot) return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+
+      const forcedSide = getSide(state, state.forcedTargetId);
+      const currentCard = state.queues[state.forcedTargetId]?.[0] ?? null;
+      const legalMoves = getLegalMovesForCard(state.pieces, forcedSide, currentCard);
+
+      if (legalMoves.length === 0) {
+        return this.onAction(state, bot.id, { type: 'PASS_NO_MOVE' }, allPlayers, now);
+      }
+
+      // Opponent forcing a timed-out player picks the weakest move for the timed-out player
+      let worstMove = legalMoves[0];
+      let worstScore = Number.POSITIVE_INFINITY;
+      for (const mv of legalMoves) {
+        const sc = evaluateBotMove(state, forcedSide, mv);
+        if (sc < worstScore) {
+          worstScore = sc;
+          worstMove = mv;
+        }
+      }
+
+      return this.onAction(
+        state,
+        bot.id,
+        { type: 'MOVE_PIECE', pieceId: worstMove.pieceId, col: worstMove.col, row: worstMove.row },
+        allPlayers,
+        now
+      );
+    }
+
     return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
   },
 
   onAlarm(state, players, now) {
     if (now < state.phaseEndsAt) {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
+    }
+
+    if (state.subPhase === 'COIN_TOSS') {
+      state.coinToss = null;
+      state.subPhase = 'ORDER_INIT';
+      state.phaseEndsAt = now + ORDER_INIT_MS;
+      return {
+        state,
+        finished: false,
+        nextAlarmAt: state.phaseEndsAt,
+        announcement: `硬幣落地！第 1 局由 ${playerName(players, state.firstPlayerId)} 擔任先攻，請雙方排列行棋卡順序。`,
+      };
     }
 
     if (state.subPhase === 'ORDER_INIT') {
@@ -769,11 +855,33 @@ export const cardJanggiCartridge: ServerGameCartridge<CardJanggiState> = {
       if (legalMoves.length === 0) {
         return this.onAction(state, pid, { type: 'PASS_NO_MOVE' }, players, now);
       }
-      // On timeout, choose the weakest legal move as penalty
+      // Official rule: on timeout, opponent moves one of the timed-out player's pieces
+      const oppId = getOpponentId(state, pid);
+      state.subPhase = 'FORCING';
+      state.forcingActorId = oppId;
+      state.forcedTargetId = pid;
+      state.phaseEndsAt = now + FORCING_MS;
+      return {
+        state,
+        finished: false,
+        nextAlarmAt: state.phaseEndsAt,
+        announcement: `${playerName(players, pid)} 回合逾時，由 ${playerName(players, oppId)} 依「${currentCard ? CARD_NAMES[currentCard] : ''}」代為移動對手一枚棋子。`,
+      };
+    }
+
+    if (state.subPhase === 'FORCING' && state.forcingActorId && state.forcedTargetId) {
+      const forcedId = state.forcedTargetId;
+      const actorId = state.forcingActorId;
+      const forcedSide = getSide(state, forcedId);
+      const currentCard = state.queues[forcedId]?.[0] ?? null;
+      const legalMoves = getLegalMovesForCard(state.pieces, forcedSide, currentCard);
+      if (legalMoves.length === 0) {
+        return this.onAction(state, actorId, { type: 'PASS_NO_MOVE' }, players, now);
+      }
       let fallback = legalMoves[0];
       let worstScore = Number.POSITIVE_INFINITY;
       for (const mv of legalMoves) {
-        const sc = evaluateBotMove(state, side, mv);
+        const sc = evaluateBotMove(state, forcedSide, mv);
         if (sc < worstScore) {
           worstScore = sc;
           fallback = mv;
@@ -781,7 +889,7 @@ export const cardJanggiCartridge: ServerGameCartridge<CardJanggiState> = {
       }
       return this.onAction(
         state,
-        pid,
+        actorId,
         { type: 'MOVE_PIECE', pieceId: fallback.pieceId, col: fallback.col, row: fallback.row },
         players,
         now
@@ -789,6 +897,17 @@ export const cardJanggiCartridge: ServerGameCartridge<CardJanggiState> = {
     }
 
     // GAME_REVEAL expired
+    if (state.replaySameFirst) {
+      const sameFirst = state.firstPlayerId;
+      startNewGame(state, sameFirst, now);
+      return {
+        state,
+        finished: false,
+        nextAlarmAt: state.phaseEndsAt,
+        announcement: `第 ${state.gameNumber} 局以相同先攻（${playerName(players, sameFirst)}）重新開始。`,
+      };
+    }
+
     const redWins = state.gameWins[state.redPlayerId] ?? 0;
     const blueWins = state.gameWins[state.bluePlayerId] ?? 0;
     if (redWins >= state.targetWins || blueWins >= state.targetWins || state.gameNumber >= state.maxGames) {
@@ -808,7 +927,7 @@ export const cardJanggiCartridge: ServerGameCartridge<CardJanggiState> = {
       state,
       finished: false,
       nextAlarmAt: state.phaseEndsAt,
-      announcement: `第 ${state.gameNumber} 局開始，由 ${playerName(players, nextFirst)} 擔任先手。`,
+      announcement: `第 ${state.gameNumber} 局開始，由 ${playerName(players, nextFirst)} 擔任先攻。`,
     };
   },
 
@@ -819,12 +938,15 @@ export const cardJanggiCartridge: ServerGameCartridge<CardJanggiState> = {
       targetWins: state.targetWins,
       subPhase: state.subPhase,
       phaseEndsAt: state.phaseEndsAt,
+      coinToss: projectPublicCoinToss(state.coinToss),
       cols: state.cols,
       rows: state.rows,
       redPlayerId: state.redPlayerId,
       bluePlayerId: state.bluePlayerId,
       firstPlayerId: state.firstPlayerId,
       activePlayerId: state.activePlayerId,
+      forcingActorId: state.forcingActorId,
+      forcedTargetId: state.forcedTargetId,
       reorderPlayerId: state.reorderPlayerId,
       stepCount: state.stepCount,
       maxSteps: state.maxSteps,
@@ -851,13 +973,29 @@ export const cardJanggiCartridge: ServerGameCartridge<CardJanggiState> = {
         : state.subPhase === 'REORDER'
           ? state.reorderPlayerId !== playerId
           : true;
-    const legalMoves =
-      state.subPhase === 'MOVE' && state.activePlayerId === playerId
-        ? getLegalMovesForCard(state.pieces, mySide, state.revealedCards[playerId] ?? null)
-        : [];
+
+    let movableSide: JanggiSide | null = null;
+    let legalMoves: JanggiLegalMove[] = [];
+    if (state.subPhase === 'MOVE' && state.activePlayerId === playerId) {
+      movableSide = mySide;
+      legalMoves = getLegalMovesForCard(state.pieces, mySide, state.revealedCards[playerId] ?? null);
+    } else if (
+      state.subPhase === 'FORCING' &&
+      state.forcingActorId === playerId &&
+      state.forcedTargetId
+    ) {
+      const forcedSide = getSide(state, state.forcedTargetId);
+      movableSide = forcedSide;
+      legalMoves = getLegalMovesForCard(
+        state.pieces,
+        forcedSide,
+        state.revealedCards[state.forcedTargetId] ?? null
+      );
+    }
 
     return {
       mySide,
+      movableSide,
       myQueue,
       myNeededCount,
       hasOrdered,

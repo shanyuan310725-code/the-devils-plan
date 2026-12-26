@@ -14,7 +14,9 @@ import {
 import type { ProjectedRoomView } from '../../../shared/types.ts';
 import { soundEngine } from '../../audio/soundEngine.ts';
 import { LockedBadge } from '../DpUiKit.tsx';
+import { useColorblind } from '../../utils/colorVision.ts';
 import type { GameViewProps } from './BrainMassGames.tsx';
+import { CoinTossStage, type PublicCoinTossView } from './CoinTossStage.tsx';
 
 function getPlayerName(room: ProjectedRoomView, id: string | null | undefined): string {
   if (!id) return '參賽者';
@@ -1253,14 +1255,17 @@ interface CardJanggiPublicView {
   gameNumber: number;
   maxGames: number;
   targetWins: number;
-  subPhase: 'ORDER_INIT' | 'MOVE' | 'REORDER' | 'GAME_REVEAL';
+  subPhase: 'COIN_TOSS' | 'ORDER_INIT' | 'MOVE' | 'FORCING' | 'REORDER' | 'GAME_REVEAL';
   phaseEndsAt: number;
+  coinToss?: PublicCoinTossView | null;
   cols: number;
   rows: number;
   redPlayerId: string;
   bluePlayerId: string;
   firstPlayerId: string;
   activePlayerId: string;
+  forcingActorId?: string | null;
+  forcedTargetId?: string | null;
   reorderPlayerId: string | null;
   stepCount: number;
   maxSteps: number;
@@ -1275,6 +1280,7 @@ interface CardJanggiPublicView {
 
 interface CardJanggiPrivateView {
   mySide?: JanggiSide;
+  movableSide?: JanggiSide | null;
   myQueue?: AnimalCard[];
   myNeededCount?: number;
   hasOrdered?: boolean;
@@ -1539,10 +1545,11 @@ const CardJanggiOrderBuilder: React.FC<{
 const CardJanggiGrid: React.FC<{
   pub: CardJanggiPublicView;
   canMove: boolean;
-  mySide: JanggiSide | undefined;
+  movableSide: JanggiSide | null | undefined;
+  colorblind: boolean;
   legalMoves: JanggiLegalMove[];
   onAction: (action: Record<string, unknown>) => void;
-}> = ({ pub, canMove, mySide, legalMoves, onAction }) => {
+}> = ({ pub, canMove, movableSide, colorblind, legalMoves, onAction }) => {
   const [selectedPieceId, setSelectedPieceId] = useState<string | null>(null);
 
   const pieceByCell = new Map<string, JanggiPiece>();
@@ -1568,17 +1575,24 @@ const CardJanggiGrid: React.FC<{
     }
 
     const occ = pieceByCell.get(key);
-    if (occ && occ.side === mySide && movablePieceIds.has(occ.id)) {
+    if (occ && occ.side === movableSide && movablePieceIds.has(occ.id)) {
       soundEngine.play('click');
       setSelectedPieceId((prev) => (prev === occ.id ? null : occ.id));
     }
   };
 
+  const redAccent = colorblind ? '#f59e0b' : '#ef4444';
+  const redBg = colorblind ? 'rgba(245, 158, 11, 0.16)' : 'rgba(239, 68, 68, 0.14)';
+  const redBorder = colorblind ? 'rgba(245, 158, 11, 0.58)' : 'rgba(239, 68, 68, 0.5)';
+  const redPieceGrad = colorblind
+    ? 'radial-gradient(circle at 35% 30%, #fde68a 0%, #f59e0b 55%, #b45309 100%)'
+    : 'radial-gradient(circle at 35% 30%, #fca5a5 0%, #ef4444 55%, #991b1b 100%)';
+
   return (
-    <div className="dp-table-wood" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-        <span>捕獲對方大棋，或己方大棋進入對方本營即獲勝</span>
-        <span className="font-mono tabular" style={{ color: 'var(--gold-300)', fontWeight: 700 }}>
+    <div className="dp-table-wood" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.75rem', color: 'var(--text-secondary)', gap: 8 }}>
+        <span>吃掉對手大棋，或己方大棋抵達對手起始格即勝</span>
+        <span className="font-mono tabular" style={{ color: 'var(--gold-300)', fontWeight: 700, whiteSpace: 'nowrap' }}>
           步數 {pub.stepCount} / {pub.maxSteps}
         </span>
       </div>
@@ -1588,7 +1602,7 @@ const CardJanggiGrid: React.FC<{
           display: 'grid',
           gridTemplateColumns: `repeat(${pub.cols}, minmax(0, 1fr))`,
           gap: 5,
-          maxWidth: 460,
+          maxWidth: 440,
           width: '100%',
           margin: '0 auto',
         }}
@@ -1601,8 +1615,8 @@ const CardJanggiGrid: React.FC<{
             const isBlueHome = col === 5 && row === 2;
             const isLegalTarget = activeTargets.has(key);
             const isSelectedPiece = Boolean(piece && piece.id === selectedPieceId);
-            const isMovableOwn = Boolean(
-              canMove && piece && piece.side === mySide && movablePieceIds.has(piece.id)
+            const isMovablePiece = Boolean(
+              canMove && piece && piece.side === movableSide && movablePieceIds.has(piece.id)
             );
             const isLastMoveCell =
               pub.lastMove !== null &&
@@ -1613,7 +1627,7 @@ const CardJanggiGrid: React.FC<{
               <button
                 key={key}
                 type="button"
-                disabled={!canMove || (!isLegalTarget && !isMovableOwn)}
+                disabled={!canMove || (!isLegalTarget && !isMovablePiece)}
                 onClick={() => handleCellClick(col, row)}
                 style={{
                   position: 'relative',
@@ -1623,7 +1637,7 @@ const CardJanggiGrid: React.FC<{
                   background: isLegalTarget
                     ? 'rgba(52, 211, 153, 0.22)'
                     : isRedHome
-                      ? 'rgba(239, 68, 68, 0.14)'
+                      ? redBg
                       : isBlueHome
                         ? 'rgba(56, 189, 248, 0.14)'
                         : isLastMoveCell
@@ -1634,14 +1648,14 @@ const CardJanggiGrid: React.FC<{
                     : isSelectedPiece
                       ? '2px solid var(--gold-300)'
                       : isRedHome
-                        ? '1.5px solid rgba(239, 68, 68, 0.5)'
+                        ? `1.5px solid ${redBorder}`
                         : isBlueHome
                           ? '1.5px solid rgba(56, 189, 248, 0.5)'
                           : '1px solid rgba(192, 178, 232, 0.16)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  cursor: isLegalTarget || isMovableOwn ? 'pointer' : 'default',
+                  cursor: isLegalTarget || isMovablePiece ? 'pointer' : 'default',
                   opacity: 1,
                 }}
               >
@@ -1650,11 +1664,11 @@ const CardJanggiGrid: React.FC<{
                     style={{
                       fontSize: '0.66rem',
                       fontWeight: 800,
-                      color: isRedHome ? '#fca5a5' : '#7dd3fc',
+                      color: isRedHome ? (colorblind ? '#fde68a' : '#fca5a5') : '#7dd3fc',
                       opacity: 0.85,
                     }}
                   >
-                    {isRedHome ? '紅營' : '藍營'}
+                    {isRedHome ? (colorblind ? '▲營' : '紅營') : (colorblind ? '●營' : '藍營')}
                   </span>
                 )}
 
@@ -1666,14 +1680,14 @@ const CardJanggiGrid: React.FC<{
                       borderRadius: '50%',
                       background:
                         piece.side === 'red'
-                          ? 'radial-gradient(circle at 35% 30%, #fca5a5 0%, #ef4444 55%, #991b1b 100%)'
+                          ? redPieceGrad
                           : 'radial-gradient(circle at 35% 30%, #bae6fd 0%, #38bdf8 55%, #075985 100%)',
                       border:
                         piece.kind === 'big'
                           ? '2.5px solid #fbf1d4'
-                          : isMovableOwn
-                            ? '2px solid rgba(235, 208, 137, 0.75)'
-                            : '1.5px solid rgba(10, 8, 18, 0.65)',
+                          : isMovablePiece
+                            ? '2px solid rgba(235, 208, 137, 0.85)'
+                            : `1.5px solid ${piece.side === 'red' ? redAccent : 'rgba(10, 8, 18, 0.65)'}`,
                       boxShadow: isSelectedPiece
                         ? '0 0 16px rgba(235, 208, 137, 0.8)'
                         : '0 4px 10px rgba(0, 0, 0, 0.55)',
@@ -1681,9 +1695,15 @@ const CardJanggiGrid: React.FC<{
                       alignItems: 'center',
                       justifyContent: 'center',
                       color: '#130e04',
+                      fontSize: '0.64rem',
+                      fontWeight: 900,
                     }}
                   >
-                    {piece.kind === 'big' && <CrownIcon aria-hidden="true" />}
+                    {piece.kind === 'big' ? (
+                      <CrownIcon aria-hidden="true" />
+                    ) : colorblind ? (
+                      piece.side === 'red' ? '▲' : '●'
+                    ) : null}
                   </div>
                 )}
 
@@ -1709,194 +1729,269 @@ const CardJanggiGrid: React.FC<{
 
 export const CardJanggiBoard: React.FC<GameViewProps> = ({
   room,
+  isTv,
   canAct,
   onAction,
 }) => {
   const pub = room.gamePublicView as CardJanggiPublicView | null;
   const priv = (room.gamePrivateView ?? {}) as CardJanggiPrivateView;
+  const [colorblind] = useColorblind();
+  const remainSec = useCountdownSec(pub?.phaseEndsAt);
 
   if (!pub) return null;
 
+  if (pub.subPhase === 'COIN_TOSS' && pub.coinToss) {
+    return (
+      <CoinTossStage
+        title="決定第 1 局先攻玩家"
+        subtitle="先攻首輪排列 5 張行棋卡 · 後攻排列 4 張"
+        mode="duel"
+        winnerRoleLabel="先攻（5 張）"
+        loserRoleLabel="後攻（4 張）"
+        coin={pub.coinToss}
+        players={room.players}
+        selfId={room.selfId}
+        isTv={isTv}
+      />
+    );
+  }
+
+  const isForcing = pub.subPhase === 'FORCING';
   const isMyMoveTurn =
-    canAct && pub.subPhase === 'MOVE' && pub.activePlayerId === room.selfId;
+    canAct &&
+    ((pub.subPhase === 'MOVE' && pub.activePlayerId === room.selfId) ||
+      (isForcing && pub.forcingActorId === room.selfId));
+  const isMeForced = isForcing && pub.forcedTargetId === room.selfId;
   const needsOrder =
     canAct &&
     (pub.subPhase === 'ORDER_INIT' || pub.subPhase === 'REORDER') &&
     !priv.hasOrdered &&
     (priv.myNeededCount ?? 0) > 0;
   const legalMoves = priv.legalMoves ?? [];
+  const movableSide = priv.movableSide ?? priv.mySide;
+  const redAccent = colorblind ? '#f59e0b' : '#ef4444';
+
+  const phaseLabel =
+    pub.subPhase === 'ORDER_INIT'
+      ? '開局排牌'
+      : pub.subPhase === 'REORDER'
+        ? '重新排牌'
+        : isForcing
+          ? '逾時代移'
+          : pub.subPhase === 'MOVE'
+            ? '行棋階段'
+            : '單局結算';
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {/* Series Scoreboard & Revealed Top Cards */}
-      <div className="dp-stone-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-          <span>第 {pub.gameNumber} / {pub.maxGames} 局（先得 {pub.targetWins} 勝）</span>
-          <span style={{ color: 'var(--gold-300)', fontWeight: 800 }}>
-            {pub.subPhase === 'ORDER_INIT'
-              ? '開局排牌'
-              : pub.subPhase === 'REORDER'
-                ? '重新排牌'
-                : pub.subPhase === 'MOVE'
-                  ? '行棋階段'
-                  : '單局結算'}
-          </span>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-          {[
-            { id: pub.redPlayerId, sideLabel: '紅方', accent: '#ef4444' },
-            { id: pub.bluePlayerId, sideLabel: '藍方', accent: '#38bdf8' },
-          ].map((seat) => {
-            const topCard = pub.revealedCards[seat.id];
-            const active = pub.subPhase === 'MOVE' && pub.activePlayerId === seat.id;
-            return (
-              <div
-                key={seat.id}
-                className={active ? 'dp-gold-featured-card' : 'dp-stone-card'}
-                style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8 }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                    <span style={{ width: 10, height: 10, borderRadius: '50%', background: seat.accent, flexShrink: 0 }} />
-                    <span style={{ fontSize: '0.82rem', fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {getPlayerName(room, seat.id)}
-                    </span>
-                  </div>
-                  <span className="font-mono tabular" style={{ fontSize: '0.82rem', fontWeight: 900, color: 'var(--gold-300)' }}>
-                    {pub.gameWins[seat.id] ?? 0} 勝
-                  </span>
-                </div>
-
-                {topCard ? (
-                  <AnimalCardTile card={topCard} compact />
-                ) : (
-                  <div
-                    style={{
-                      height: 76,
-                      borderRadius: 10,
-                      border: '1px dashed var(--border-stone)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '0.74rem',
-                      color: 'var(--text-muted)',
-                    }}
-                  >
-                    尚未公開卡牌
-                  </div>
-                )}
-
-                <div className="font-mono tabular" style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', textAlign: 'center' }}>
-                  剩餘卡牌：{pub.remainingCardCounts[seat.id] ?? 0} 張
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 6x5 Board */}
-      <CardJanggiGrid
-        key={`janggi-${pub.gameNumber}-${pub.stepCount}-${pub.activePlayerId}`}
-        pub={pub}
-        canMove={isMyMoveTurn}
-        mySide={priv.mySide}
-        legalMoves={legalMoves}
-        onAction={onAction}
-      />
-
-      {/* Order Builder (ORDER_INIT / REORDER) */}
-      {needsOrder && (
-        <CardJanggiOrderBuilder
-          key={`janggi-order-${pub.gameNumber}-${pub.subPhase}-${pub.stepCount}`}
-          neededCount={priv.myNeededCount ?? 5}
-          isReorder={pub.subPhase === 'REORDER'}
+    <div className="cj-arena-grid">
+      {/* Left Column: 6x5 Board */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
+        <CardJanggiGrid
+          key={`janggi-${pub.gameNumber}-${pub.subPhase}-${pub.stepCount}-${pub.activePlayerId}`}
+          pub={pub}
+          canMove={isMyMoveTurn}
+          movableSide={movableSide}
+          colorblind={colorblind}
+          legalMoves={legalMoves}
           onAction={onAction}
         />
-      )}
 
-      {(pub.subPhase === 'ORDER_INIT' || pub.subPhase === 'REORDER') && !needsOrder && (
-        <LockedBadge
-          text={
-            pub.subPhase === 'REORDER'
-              ? `等待 ${getPlayerName(room, pub.reorderPlayerId)} 重新排列卡牌`
-              : '已完成排牌，等待對手送出順序'
-          }
-        />
-      )}
-
-      {/* Move Controls */}
-      {isMyMoveTurn && (
-        <div className="dp-stone-card" style={{ padding: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '0.82rem', color: 'var(--gold-300)', fontWeight: 700 }}>
-            {legalMoves.length > 0
-              ? '請點擊己方棋子，再點擊高亮格移動'
-              : '目前動物卡無任何合法步可走'}
-          </span>
-          <div style={{ display: 'flex', gap: 8 }}>
-            {legalMoves.length === 0 && (
-              <button
-                type="button"
-                className="btn-dp-gold"
-                style={{ minHeight: 40 }}
-                onClick={() => {
-                  soundEngine.play('lock');
-                  onAction({ type: 'PASS_NO_MOVE' });
+        {/* Private Queue Preview */}
+        {priv.myQueue && priv.myQueue.length > 0 && (pub.subPhase === 'MOVE' || isForcing) && (
+          <div className="dp-stone-card" style={{ padding: '8px 12px', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', fontWeight: 700 }}>我的待出牌序：</span>
+            {priv.myQueue.map((c, idx) => (
+              <span
+                key={`${c}-${idx}`}
+                style={{
+                  padding: '2px 8px',
+                  borderRadius: 999,
+                  fontSize: '0.73rem',
+                  fontWeight: 800,
+                  background: idx === 0 ? 'rgba(207, 165, 74, 0.2)' : 'rgba(255, 255, 255, 0.06)',
+                  border: idx === 0 ? '1px solid var(--gold-border)' : '1px solid var(--border-stone)',
+                  color: idx === 0 ? 'var(--gold-300)' : 'var(--text-secondary)',
                 }}
               >
-                <span>無合法步跳過</span>
-              </button>
-            )}
-            <button
-              type="button"
-              className="btn-dp-stone"
-              style={{ minHeight: 40, borderColor: 'rgba(244, 63, 94, 0.45)', color: '#fda4af' }}
-              onClick={() => {
-                soundEngine.play('click');
-                onAction({ type: 'SURRENDER_GAME' });
-              }}
-            >
-              <FlagIcon aria-hidden="true" />
-              <span>棄權本局</span>
-            </button>
+                {idx + 1}. {ANIMAL_META[c].name}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Right Column: Scoreboard, Revealed Cards, Order Builder & Controls */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
+        <div className="dp-stone-card" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', color: 'var(--text-secondary)', gap: 8 }}>
+            <span>第 {pub.gameNumber} / {pub.maxGames} 局（先得 {pub.targetWins} 勝）</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              {remainSec !== null && (
+                <span
+                  className="font-mono tabular"
+                  style={{
+                    padding: '2px 8px',
+                    borderRadius: 999,
+                    background: remainSec <= 5 ? 'rgba(244, 63, 94, 0.18)' : 'rgba(214, 180, 106, 0.14)',
+                    border: `1px solid ${remainSec <= 5 ? 'rgba(244, 63, 94, 0.5)' : 'rgba(214, 180, 106, 0.35)'}`,
+                    color: remainSec <= 5 ? '#fda4af' : '#ebd089',
+                    fontSize: '0.75rem',
+                    fontWeight: 800,
+                  }}
+                >
+                  {remainSec}s
+                </span>
+              )}
+              <span style={{ color: isForcing ? '#fda4af' : 'var(--gold-300)', fontWeight: 800 }}>
+                {phaseLabel}
+              </span>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+            {[
+              { id: pub.redPlayerId, sideLabel: colorblind ? '橘方' : '紅方', accent: redAccent },
+              { id: pub.bluePlayerId, sideLabel: '藍方', accent: '#38bdf8' },
+            ].map((seat) => {
+              const topCard = pub.revealedCards[seat.id];
+              const active =
+                (pub.subPhase === 'MOVE' && pub.activePlayerId === seat.id) ||
+                (isForcing && pub.forcingActorId === seat.id);
+              const isFirst = pub.firstPlayerId === seat.id;
+              return (
+                <div
+                  key={seat.id}
+                  className={active ? 'dp-gold-featured-card' : 'dp-stone-card'}
+                  style={{ padding: 9, display: 'flex', flexDirection: 'column', gap: 6 }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                      <span style={{ width: 9, height: 9, borderRadius: '50%', background: seat.accent, flexShrink: 0 }} />
+                      <span style={{ fontSize: '0.8rem', fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {getPlayerName(room, seat.id)}
+                      </span>
+                      {isFirst && (
+                        <span style={{ fontSize: '0.64rem', color: 'var(--gold-300)', fontWeight: 700, flexShrink: 0 }}>
+                          先攻
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono tabular" style={{ fontSize: '0.8rem', fontWeight: 900, color: 'var(--gold-300)', flexShrink: 0 }}>
+                      {pub.gameWins[seat.id] ?? 0} 勝
+                    </span>
+                  </div>
+
+                  {topCard ? (
+                    <AnimalCardTile card={topCard} compact />
+                  ) : (
+                    <div
+                      style={{
+                        height: 68,
+                        borderRadius: 10,
+                        border: '1px dashed var(--border-stone)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '0.72rem',
+                        color: 'var(--text-muted)',
+                      }}
+                    >
+                      尚未公開卡牌
+                    </div>
+                  )}
+
+                  <div className="font-mono tabular" style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', textAlign: 'center' }}>
+                    {seat.sideLabel} · 剩餘 {pub.remainingCardCounts[seat.id] ?? 0} 張
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
-      )}
 
-      {pub.subPhase === 'MOVE' && !isMyMoveTurn && (
-        <LockedBadge text={`等待 ${getPlayerName(room, pub.activePlayerId)} 行棋`} />
-      )}
+        {/* Order Builder (ORDER_INIT / REORDER) */}
+        {needsOrder && (
+          <CardJanggiOrderBuilder
+            key={`janggi-order-${pub.gameNumber}-${pub.subPhase}-${pub.stepCount}`}
+            neededCount={priv.myNeededCount ?? 5}
+            isReorder={pub.subPhase === 'REORDER'}
+            onAction={onAction}
+          />
+        )}
 
-      {/* Private Queue Preview */}
-      {priv.myQueue && priv.myQueue.length > 0 && pub.subPhase === 'MOVE' && (
-        <div className="dp-stone-card" style={{ padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', fontWeight: 700 }}>我的待出牌序：</span>
-          {priv.myQueue.map((c, idx) => (
-            <span
-              key={`${c}-${idx}`}
-              style={{
-                padding: '3px 9px',
-                borderRadius: 999,
-                fontSize: '0.74rem',
-                fontWeight: 800,
-                background: idx === 0 ? 'rgba(207, 165, 74, 0.2)' : 'rgba(255, 255, 255, 0.06)',
-                border: idx === 0 ? '1px solid var(--gold-border)' : '1px solid var(--border-stone)',
-                color: idx === 0 ? 'var(--gold-300)' : 'var(--text-secondary)',
-              }}
-            >
-              {idx + 1}. {ANIMAL_META[c].name}
+        {(pub.subPhase === 'ORDER_INIT' || pub.subPhase === 'REORDER') && !needsOrder && (
+          <LockedBadge
+            text={
+              pub.subPhase === 'REORDER'
+                ? `等待 ${getPlayerName(room, pub.reorderPlayerId)} 重新排列卡牌`
+                : '已完成排牌，等待對手送出順序'
+            }
+          />
+        )}
+
+        {/* Move / Forcing Controls */}
+        {isMyMoveTurn && (
+          <div className="dp-stone-card" style={{ padding: 11, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.8rem', color: isForcing ? '#fda4af' : 'var(--gold-300)', fontWeight: 700 }}>
+              {isForcing
+                ? '對手逾時！請點選對手的一枚棋子並依其卡牌代為移動'
+                : legalMoves.length > 0
+                  ? '請點選己方棋子，再點選高亮格移動'
+                  : '目前行棋卡無任何合法步可走'}
             </span>
-          ))}
-        </div>
-      )}
+            <div style={{ display: 'flex', gap: 8 }}>
+              {legalMoves.length === 0 && (
+                <button
+                  type="button"
+                  className="btn-dp-gold"
+                  style={{ minHeight: 38 }}
+                  onClick={() => {
+                    soundEngine.play('lock');
+                    onAction({ type: 'PASS_NO_MOVE' });
+                  }}
+                >
+                  <span>無合法步跳過</span>
+                </button>
+              )}
+              {!isForcing && (
+                <button
+                  type="button"
+                  className="btn-dp-stone"
+                  style={{ minHeight: 38, borderColor: 'rgba(244, 63, 94, 0.45)', color: '#fda4af' }}
+                  onClick={() => {
+                    soundEngine.play('click');
+                    onAction({ type: 'SURRENDER_GAME' });
+                  }}
+                >
+                  <FlagIcon aria-hidden="true" />
+                  <span>棄權本局</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
-      {/* GAME_REVEAL Summary */}
-      {pub.subPhase === 'GAME_REVEAL' && pub.lastGameSummary && (
-        <div className="dp-gold-featured-card" style={{ padding: 14, textAlign: 'center', fontWeight: 800, color: 'var(--gold-100)' }}>
-          {pub.lastGameSummary}
-        </div>
-      )}
+        {pub.subPhase === 'MOVE' && !isMyMoveTurn && (
+          <LockedBadge text={`等待 ${getPlayerName(room, pub.activePlayerId)} 行棋`} />
+        )}
+
+        {isForcing && !isMyMoveTurn && (
+          <LockedBadge
+            text={
+              isMeForced
+                ? '回合逾時，對手正用你的卡牌代為移動你的棋子'
+                : `${getPlayerName(room, pub.forcingActorId)} 正代為移動逾時方棋子`
+            }
+          />
+        )}
+
+        {/* GAME_REVEAL Summary */}
+        {pub.subPhase === 'GAME_REVEAL' && pub.lastGameSummary && (
+          <div className="dp-gold-featured-card" style={{ padding: 13, textAlign: 'center', fontWeight: 800, color: 'var(--gold-100)', fontSize: '0.86rem' }}>
+            {pub.lastGameSummary}
+          </div>
+        )}
+      </div>
     </div>
   );
 };

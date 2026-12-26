@@ -2202,19 +2202,21 @@ const WorldFlagsPickInner: React.FC<{
               }}
             >
               <FlagSvg flag={flag} />
-              <span
-                style={{
-                  fontSize: isTv ? '0.78rem' : '0.68rem',
-                  fontWeight: 700,
-                  color: isAnswer ? '#fbf1d4' : 'var(--text-secondary)',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  maxWidth: '100%',
-                }}
-              >
-                {flag.nameZh}
-              </span>
+              {isReveal && (
+                <span
+                  style={{
+                    fontSize: isTv ? '0.76rem' : '0.64rem',
+                    fontWeight: 700,
+                    color: isAnswer ? '#fbf1d4' : 'var(--text-secondary)',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    maxWidth: '100%',
+                  }}
+                >
+                  {flag.nameZh}
+                </span>
+              )}
 
               {!isReveal && isPicked && (
                 <span
@@ -2322,7 +2324,7 @@ export const WorldFlagsBoard: React.FC<GameViewProps> = ({ room, isTv, canAct, o
   const priv = (room.gamePrivateView ?? {}) as WorldFlagsPrivateView;
 
   const isShow = pub?.subPhase === 'SHOW';
-  const nowTs = useIntervalNow(Boolean(isShow), 100);
+  const nowTs = useIntervalNow(true, isShow ? 100 : 250);
 
   if (!pub) return null;
 
@@ -2343,19 +2345,20 @@ export const WorldFlagsBoard: React.FC<GameViewProps> = ({ room, isTv, canAct, o
   const repeatNum = Math.min(repeats, Math.floor(step / count) + 1);
   const currentFlag = shownFlags[flagIdx] ?? null;
   const stepProgressPct = Math.min(100, ((elapsed % eachMs) / eachMs) * 100);
+  const remainSec = Math.max(0, Math.ceil((pub.phaseEndsAt - nowTs) / 1000));
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div
         className="dp-table-cipher"
         style={{
-          padding: isTv ? '18px 22px' : '14px 14px',
+          padding: isTv ? '16px 20px' : '12px 12px',
           display: 'flex',
           flexDirection: 'column',
-          gap: 14,
+          gap: 12,
         }}
       >
-        {/* Top Meta Bar */}
+        {/* Top Meta Bar with In-Board Countdown */}
         <div
           style={{
             display: 'flex',
@@ -2365,7 +2368,7 @@ export const WorldFlagsBoard: React.FC<GameViewProps> = ({ room, isTv, canAct, o
             gap: 8,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <span
               className="font-mono tabular"
               style={{
@@ -2380,7 +2383,21 @@ export const WorldFlagsBoard: React.FC<GameViewProps> = ({ room, isTv, canAct, o
             >
               第 {pub.round} / {pub.maxRounds} 回合 · {diffLabel[pub.difficulty]}
             </span>
-            <span style={{ fontSize: '0.84rem', color: '#d6b46a', fontWeight: 800 }}>
+            <span
+              className="font-mono tabular"
+              style={{
+                padding: '3px 9px',
+                borderRadius: 999,
+                background: remainSec <= 5 ? 'rgba(244, 63, 94, 0.18)' : 'rgba(214, 180, 106, 0.14)',
+                border: `1px solid ${remainSec <= 5 ? 'rgba(244, 63, 94, 0.5)' : 'rgba(214, 180, 106, 0.38)'}`,
+                color: remainSec <= 5 ? '#fda4af' : '#ebd089',
+                fontSize: '0.78rem',
+                fontWeight: 800,
+              }}
+            >
+              {remainSec}s
+            </span>
+            <span style={{ fontSize: '0.82rem', color: '#d6b46a', fontWeight: 800 }}>
               {pub.subPhase === 'SHOW'
                 ? '專注記憶展示國旗'
                 : pub.subPhase === 'PICK'
@@ -2415,7 +2432,7 @@ export const WorldFlagsBoard: React.FC<GameViewProps> = ({ room, isTv, canAct, o
           </div>
         </div>
 
-        {/* SHOW Phase: Large Centered Flag Flash */}
+        {/* SHOW Phase: Large Centered Flag Flash (Pure Visual Memory — No Country Name) */}
         {pub.subPhase === 'SHOW' && currentFlag && (
           <div
             style={{
@@ -2433,12 +2450,8 @@ export const WorldFlagsBoard: React.FC<GameViewProps> = ({ room, isTv, canAct, o
               第 {flagIdx + 1} / {count} 面 · 第 {repeatNum} / {repeats} 輪
             </div>
 
-            <div style={{ width: '100%', maxWidth: isTv ? 360 : 280 }}>
+            <div style={{ width: '100%', maxWidth: isTv ? 380 : 300 }}>
               <FlagSvg flag={currentFlag} />
-            </div>
-
-            <div style={{ fontSize: isTv ? '1.35rem' : '1.1rem', fontWeight: 900, color: '#fbf1d4' }}>
-              {currentFlag.nameZh}
             </div>
 
             <div
