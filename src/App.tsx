@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Eye, Home, Pause, Play, RefreshCw, SlidersHorizontal, Users, WifiOff, X } from 'lucide-react';
-import { AVATAR_EMOJIS } from '../shared/catalog.ts';
+import { AVATAR_EMOJIS, getGameMeta } from '../shared/catalog.ts';
 import { type BgmMood, soundEngine } from './audio/soundEngine.ts';
 import {
   AvatarBubble,
@@ -92,14 +92,18 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
           : Date.now() + serverOffsetMs;
       const sec = Math.max(0, Math.ceil((roomState.timer.endsAt - serverNow) / 1000));
       setRemainingSec((prev) => {
-        if (!roomState.paused && sec <= 5 && sec > 0 && sec !== prev) {
-          soundEngine.play('urgent');
+        if (roomState.phase === 'MATCH_TUTORIAL' && !roomState.paused && sec !== prev) {
+          if (sec >= 1 && sec <= 3) {
+            soundEngine.play('countdown_beat');
+          } else if (sec === 0 && prev === 1) {
+            soundEngine.play('countdown_go');
+          }
         }
         return sec;
       });
-    }, 250);
+    }, 120);
     return () => clearInterval(t);
-  }, [roomState?.timer, roomState?.paused, roomState?.pausedAt, serverOffsetMs]);
+  }, [roomState?.timer, roomState?.phase, roomState?.paused, roomState?.pausedAt, serverOffsetMs]);
 
   // Dynamic Procedural BGM Mood Synchronizer (TV plays BGM in dual-screen mode; host/players in ALL_MOBILE)
   useEffect(() => {
@@ -113,16 +117,12 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
     if (roomState.paused || roomState.phase === 'FINAL' || isPhoneControllerInTvMode) {
       nextMood = 'off';
     } else if (roomState.phase === 'MATCH_PLAY') {
-      nextMood = remainingSec !== null && remainingSec <= 10 ? 'urgent' : 'match';
+      nextMood = 'match';
     } else {
       nextMood = 'lobby';
     }
     soundEngine.setBgmMood(nextMood);
-  }, [
-    mode,
-    roomState,
-    remainingSec,
-  ]);
+  }, [mode, roomState]);
 
   useEffect(() => () => soundEngine.setBgmMood('off'), []);
 
@@ -381,6 +381,35 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
     ) : null;
 
   // ==================== LAYOUT A: Big-Screen TV Theatre (/tv/:code) ====================
+  const isLaunchCountdown = Boolean(
+    roomState.phase === 'MATCH_TUTORIAL' &&
+      roomState.timer &&
+      !roomState.paused &&
+      remainingSec !== null &&
+      remainingSec >= 1 &&
+      remainingSec <= 3
+  );
+  const showHeaderTimer = Boolean(
+    roomState.timer && roomState.phase !== 'MATCH_PLAY' && roomState.phase !== 'MATCH_TUTORIAL'
+  );
+
+  const renderLaunchCountdownOverlay = () => {
+    if (!isLaunchCountdown || remainingSec === null) return null;
+    return (
+      <div className="dp-launch-countdown" role="status" aria-live="assertive">
+        <div className="dp-launch-countdown-card">
+          <div className="dp-launch-countdown-eyebrow font-serif-gold">
+            {roomState.activeMatch ? getGameMeta(roomState.activeMatch.gameId).titleZh : 'MATCH START'}
+          </div>
+          <div key={remainingSec} className="dp-launch-countdown-num font-display tabular">
+            {remainingSec}
+          </div>
+          <div className="dp-launch-countdown-sub">全員就緒 · 即將開賽</div>
+        </div>
+      </div>
+    );
+  };
+
   if (isTv) {
     return (
       <div className="dp-tv-broadcast-shell">
@@ -388,6 +417,7 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
         <FloatingEmoteLayer emotes={liveEmotes} hidden={hideEmotes} />
         {renderStandingsDrawer()}
         {renderPauseOverlay()}
+        {renderLaunchCountdownOverlay()}
 
         <header style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <div className="dp-float-pill">
@@ -463,15 +493,15 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
                 </button>
               </>
             )}
-            {roomState.timer && (
+            {showHeaderTimer && roomState.timer && (
               <>
                 <span style={{ color: 'var(--border-stone)' }}>·</span>
                 <span style={{ fontSize: '0.8rem', color: 'var(--gold-300)', fontWeight: 600 }}>
                   {roomState.paused ? '已暫停' : roomState.timer.label}
                 </span>
+                <CircularTimerRing remainingSec={remainingSec} totalSec={totalSec} size={36} />
               </>
             )}
-            <CircularTimerRing remainingSec={remainingSec} totalSec={totalSec} size={36} />
           </div>
         </header>
 
@@ -527,6 +557,7 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
       <FloatingEmoteLayer emotes={liveEmotes} hidden={hideEmotes} />
       {renderStandingsDrawer()}
       {renderPauseOverlay()}
+      {renderLaunchCountdownOverlay()}
 
       <header
         className="dp-mobile-room-header"
@@ -700,7 +731,9 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
             >
               <SlidersHorizontal size={14} />
             </button>
-            <CircularTimerRing remainingSec={remainingSec} totalSec={totalSec} size={34} />
+            {showHeaderTimer && (
+              <CircularTimerRing remainingSec={remainingSec} totalSec={totalSec} size={34} />
+            )}
           </div>
         </div>
       </header>

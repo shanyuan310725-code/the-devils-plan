@@ -16,6 +16,8 @@ export type SfxKind =
   | 'urgent'
   | 'coin_toss'
   | 'coin_land'
+  | 'countdown_beat'
+  | 'countdown_go'
   | 'fanfare';
 
 export type BgmMood = 'off' | 'lobby' | 'match' | 'urgent';
@@ -439,6 +441,17 @@ class SoundEngine {
         tone(2960, 2680, 0.11, 'sine', 0.14, 0.045);
         tone(587.33, 587.33, 0.18, 'triangle', 0.2, 0.09);
         tone(880, 880, 0.28, 'triangle', 0.22, 0.16);
+        break;
+      case 'countdown_beat':
+        // Warm low studio timpani pulse (non-shrill, dignified Devil's Plan cadence)
+        tone(146.83, 138.59, 0.22, 'sine', 0.28, 0);
+        tone(293.66, 293.66, 0.14, 'triangle', 0.11, 0);
+        break;
+      case 'countdown_go':
+        // Resonant studio start chord (D3 + A3 + D4)
+        tone(146.83, 146.83, 0.34, 'sine', 0.26, 0);
+        tone(220.0, 220.0, 0.3, 'triangle', 0.16, 0.02);
+        tone(293.66, 293.66, 0.36, 'triangle', 0.18, 0.04);
         break;
       case 'fanfare':
         tone(440, 440, 0.14, 'triangle', 0.25, 0);

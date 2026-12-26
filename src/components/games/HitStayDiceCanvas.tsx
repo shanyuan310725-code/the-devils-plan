@@ -131,13 +131,14 @@ export const HitStayDiceCanvas: React.FC<HitStayDiceCanvasProps> = ({
       ? Math.max(0, Math.min(totalMs - 600, Date.now() - phaseStartedAt))
       : 0;
 
-    // Deterministic per-round spin polarity so consecutive rounds feel organic
+    // Deterministic per-round throw side & spin polarity so consecutive rounds feel organic
+    const throwDir = round % 2 === 0 ? 1 : -1;
     const spinDirX = round % 2 === 0 ? 1 : -1;
     const spinDirY = (round + limitNumber) % 2 === 0 ? 1 : -1;
     const spinDirZ = limitNumber % 2 === 0 ? -1 : 1;
 
-    // Bounce clack triggers (normalized progress 0..1)
-    const bounceThresholds = [0.06, 0.25, 0.44, 0.58];
+    // Bounce contact times (normalized progress 0..1) for gravity arcs, ripples & clack SFX
+    const bounceThresholds = [0.16, 0.34, 0.47, 0.56];
     const firedBounces = new Set<number>();
     let firedRevealSfx = false;
 
@@ -155,12 +156,15 @@ export const HitStayDiceCanvas: React.FC<HitStayDiceCanvasProps> = ({
       return { w: rect.width, h: rect.height, dpr };
     };
 
+    const easeInOutCubic = (t: number) =>
+      t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
     const renderFrame = (nowPerf: number) => {
       const { w, h, dpr } = resizeIfNeeded();
       const elapsed = initialElapsed + (nowPerf - localStart);
       const u = Math.max(0, Math.min(1, elapsed / totalMs));
 
-      // Audio cues synced to bounce contacts & winning face lock-in
+      // Audio cues synced to tabletop bounce impacts & winning face lock-in
       bounceThresholds.forEach((th, idx) => {
         if (u >= th && !firedBounces.has(idx)) {
           firedBounces.add(idx);
@@ -169,9 +173,9 @@ export const HitStayDiceCanvas: React.FC<HitStayDiceCanvasProps> = ({
           }
         }
       });
-      if (u >= 0.68 && !firedRevealSfx) {
+      if (u >= 0.6 && !firedRevealSfx) {
         firedRevealSfx = true;
-        if (initialElapsed < 0.68 * totalMs) {
+        if (initialElapsed < 0.6 * totalMs) {
           soundEngine.play('flip');
         }
       }
@@ -179,106 +183,156 @@ export const HitStayDiceCanvas: React.FC<HitStayDiceCanvasProps> = ({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
 
-      // Deep-purple studio vignette backdrop matching devilsplan.jaehan.blog
-      const bgGrad = ctx.createRadialGradient(
-        w * 0.5,
-        h * 0.48,
-        Math.min(w, h) * 0.06,
-        w * 0.5,
-        h * 0.5,
-        Math.max(w, h) * 0.72
-      );
-      bgGrad.addColorStop(0, 'rgba(84, 58, 158, 0.96)');
-      bgGrad.addColorStop(0.55, 'rgba(46, 30, 96, 0.97)');
-      bgGrad.addColorStop(1, 'rgba(18, 13, 38, 0.98)');
-      ctx.fillStyle = bgGrad;
-      ctx.fillRect(0, 0, w, h);
-
       // Timeline segments:
-      // 0.00 -> 0.64: multi-axis 3D tumble + 3 damped bounces
-      // 0.64 -> 0.72: subtle damped rock settling dead-flat on winning face
-      // 0.66 -> 1.00: radiant white/lavender reveal halo around winning face
-      const tumbleT = Math.min(1, u / 0.65);
-      const easeOut = 1 - Math.pow(1 - tumbleT, 3.2);
-      const remain = 1 - easeOut;
+      // 0.00 -> 0.58: Off-center tabletop throw, 4 damped parabolic bounces & friction slide to center
+      // 0.58 -> 0.80: Micro-wobble settle dead-flat on winning face + camera focus zoom + lavender halo
+      // 0.80 -> 1.00: Smooth glide & scale handoff into the center-top Limit Number triangle
+      const rollT = Math.min(1, u / 0.58);
+      const spinRemain = Math.pow(1 - rollT, 2.75);
+      const slideRemain = Math.pow(1 - rollT, 2.25);
 
-      // Micro settle rock after landing
-      const settleRock =
-        u > 0.58 && u < 0.82
-          ? Math.sin(((u - 0.58) / 0.24) * Math.PI * 2.5) *
-            Math.exp(-((u - 0.58) / 0.24) * 3.8) *
-            0.14
-          : 0;
+      const handoffT = u > 0.8 ? easeInOutCubic((u - 0.8) / 0.2) : 0;
 
-      const rotX = spinDirX * remain * Math.PI * 4.5 + settleRock * 0.7;
-      const rotY = spinDirY * remain * Math.PI * 6.0 - settleRock * 0.9;
-      const rotZ = spinDirZ * remain * Math.PI * 2.5 + settleRock * 0.4;
-
-      // Parabolic damped vertical bounce arcs (height in world units 0..0.95)
-      let bounceHeight = 0;
-      if (u < 0.25) {
-        const bt = u / 0.25;
-        bounceHeight = (1 - bt * bt) * 0.85;
-      } else if (u < 0.44) {
-        const bt = (u - 0.25) / 0.19;
-        bounceHeight = Math.sin(bt * Math.PI) * 0.46;
-      } else if (u < 0.58) {
-        const bt = (u - 0.44) / 0.14;
-        bounceHeight = Math.sin(bt * Math.PI) * 0.19;
-      } else if (u < 0.66) {
-        const bt = (u - 0.58) / 0.08;
-        bounceHeight = Math.sin(bt * Math.PI) * 0.05;
+      // Deep-purple studio vignette backdrop that dissolves cleanly during handoff
+      const bgAlpha = 1 - handoffT;
+      if (bgAlpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = bgAlpha;
+        const bgGrad = ctx.createRadialGradient(
+          w * 0.5,
+          h * 0.48,
+          Math.min(w, h) * 0.06,
+          w * 0.5,
+          h * 0.5,
+          Math.max(w, h) * 0.72
+        );
+        bgGrad.addColorStop(0, 'rgba(78, 54, 148, 0.94)');
+        bgGrad.addColorStop(0.55, 'rgba(40, 26, 86, 0.96)');
+        bgGrad.addColorStop(1, 'rgba(15, 11, 32, 0.98)');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, w, h);
+        ctx.restore();
       }
 
-      // Gentle horizontal sweep converging to center
-      const sweepX = spinDirY * remain * 0.65 * Math.sin(tumbleT * Math.PI);
+      // Micro settle rock after final tabletop bounce
+      const settleRock =
+        u > 0.54 && u < 0.78
+          ? Math.sin(((u - 0.54) / 0.24) * Math.PI * 2.5) *
+            Math.exp(-((u - 0.54) / 0.24) * 4.2) *
+            0.13
+          : 0;
 
-      // Reveal halo intensity (ramps smoothly at 0.66..0.78, holds, eases out at 0.93..1.0)
+      const rotX = spinDirX * spinRemain * Math.PI * 5.2 + settleRock * 0.75;
+      const rotY = spinDirY * spinRemain * Math.PI * 6.8 - settleRock * 0.9;
+      const rotZ = spinDirZ * spinRemain * Math.PI * 2.8 + settleRock * 0.38;
+
+      // Parabolic damped vertical bounce arcs aligned with bounceThresholds [0.16, 0.34, 0.47, 0.56]
+      let bounceHeight = 0;
+      if (u < 0.16) {
+        const bt = u / 0.16;
+        bounceHeight = (1 - bt * bt) * 1.18;
+      } else if (u < 0.34) {
+        const bt = (u - 0.16) / 0.18;
+        bounceHeight = Math.sin(bt * Math.PI) * 0.58;
+      } else if (u < 0.47) {
+        const bt = (u - 0.34) / 0.13;
+        bounceHeight = Math.sin(bt * Math.PI) * 0.24;
+      } else if (u < 0.56) {
+        const bt = (u - 0.47) / 0.09;
+        bounceHeight = Math.sin(bt * Math.PI) * 0.08;
+      }
+
+      // Focus zoom after landing (1.0 -> 1.12), then shrink cleanly during handoff (1.12 -> 0.34)
+      const focusT = u > 0.56 ? Math.min(1, (u - 0.56) / 0.16) : 0;
+      const focusEase = 1 - Math.pow(1 - focusT, 3);
+      const scaleMul = (1 + focusEase * 0.12) * (1 - handoffT * 0.7);
+
+      const baseScale = Math.min(w, h) * (compact ? 0.34 : 0.28) * scaleMul;
+      const fullScale = Math.min(w, h) * (compact ? 0.34 : 0.28);
+
+      // Horizontal tabletop entry & curved drift converging to dead-center
+      const startOffsetX = -throwDir * Math.min(w * 0.34, fullScale * 1.65);
+      const groundX = w * 0.5 + startOffsetX * slideRemain;
+      const restGroundY = h * (compact ? 0.5 : 0.49);
+      const driftY = Math.sin(rollT * Math.PI) * fullScale * 0.24 * (round % 3 === 0 ? -1 : 1);
+      const targetHandoffY = h * (compact ? 0.46 : 0.32);
+
+      const cx = groundX;
+      const groundY = restGroundY + driftY * slideRemain;
+      const cy =
+        (groundY - bounceHeight * fullScale * 0.72) * (1 - handoffT) +
+        targetHandoffY * handoffT;
+
+      // Reveal halo intensity (ramps smoothly at 0.58..0.72, holds, fades with handoff)
       const revealAlpha =
-        u < 0.65
+        u < 0.58
           ? 0
-          : u < 0.76
-          ? (u - 0.65) / 0.11
-          : u < 0.92
-          ? 1
-          : Math.max(0, 1 - (u - 0.92) / 0.08);
+          : u < 0.72
+          ? (u - 0.58) / 0.14
+          : Math.max(0, 1 - handoffT * 1.15);
 
-      // Fade-out transition at very end (0.93..1.0)
-      const masterAlpha = u > 0.93 ? Math.max(0, 1 - (u - 0.93) / 0.07) : 1;
+      const masterAlpha = u > 0.92 ? Math.max(0, 1 - (u - 0.92) / 0.08) : 1;
       ctx.globalAlpha = masterAlpha;
 
-      const baseScale = Math.min(w, h) * (compact ? 0.36 : 0.29);
-      const cx = w * 0.5 + sweepX * baseScale * 0.9;
-      const cy = h * (compact ? 0.5 : 0.49) - bounceHeight * baseScale * 0.65;
+      // Subtle tabletop impact ripple rings at each bounce contact point
+      if (handoffT < 0.5) {
+        bounceThresholds.forEach((th, idx) => {
+          const dt = u - th;
+          if (dt > 0 && dt < 0.18) {
+            const prog = dt / 0.18;
+            const impactSlide = Math.pow(1 - Math.min(1, th / 0.58), 2.25);
+            const rxPos = w * 0.5 + startOffsetX * impactSlide;
+            const ryPos = restGroundY + fullScale * 0.84;
+            const strength = (1 - idx * 0.2) * (1 - prog);
+            ctx.save();
+            ctx.strokeStyle = `rgba(196, 181, 253, ${(strength * 0.36).toFixed(3)})`;
+            ctx.lineWidth = Math.max(1, 2.2 * (1 - prog));
+            ctx.beginPath();
+            ctx.ellipse(
+              rxPos,
+              ryPos,
+              fullScale * (0.42 + prog * 0.82),
+              fullScale * (0.14 + prog * 0.25),
+              0,
+              0,
+              Math.PI * 2
+            );
+            ctx.stroke();
+            ctx.restore();
+          }
+        });
+      }
 
-      // Soft ground contact shadow beneath the octahedron
-      const shadowY = h * (compact ? 0.5 : 0.49) + baseScale * 0.88;
-      const shadowRx = baseScale * (0.86 - bounceHeight * 0.28);
-      const shadowRy = baseScale * (0.28 - bounceHeight * 0.08);
-      const shadowAlpha = Math.max(0.14, 0.52 - bounceHeight * 0.32);
-      const shGrad = ctx.createRadialGradient(
-        cx,
-        shadowY,
-        shadowRy * 0.15,
-        cx,
-        shadowY,
-        shadowRx
-      );
-      shGrad.addColorStop(0, `rgba(6, 4, 16, ${shadowAlpha.toFixed(3)})`);
-      shGrad.addColorStop(0.6, `rgba(10, 6, 26, ${(shadowAlpha * 0.5).toFixed(3)})`);
-      shGrad.addColorStop(1, 'rgba(10, 6, 26, 0)');
-      ctx.fillStyle = shGrad;
-      ctx.beginPath();
-      ctx.ellipse(cx, shadowY, shadowRx, shadowRy, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // Height-coupled soft ground contact shadow beneath the octahedron
+      if (handoffT < 0.75) {
+        const shadowY = groundY + baseScale * 0.88;
+        const shadowRx = baseScale * Math.max(0.32, 0.92 - bounceHeight * 0.3);
+        const shadowRy = baseScale * Math.max(0.11, 0.3 - bounceHeight * 0.09);
+        const shadowAlpha = Math.max(0.08, (0.58 - bounceHeight * 0.34) * (1 - handoffT));
+        const shGrad = ctx.createRadialGradient(
+          cx,
+          shadowY,
+          shadowRy * 0.12,
+          cx,
+          shadowY,
+          shadowRx
+        );
+        shGrad.addColorStop(0, `rgba(4, 2, 12, ${shadowAlpha.toFixed(3)})`);
+        shGrad.addColorStop(0.58, `rgba(10, 6, 26, ${(shadowAlpha * 0.48).toFixed(3)})`);
+        shGrad.addColorStop(1, 'rgba(10, 6, 26, 0)');
+        ctx.fillStyle = shGrad;
+        ctx.beginPath();
+        ctx.ellipse(cx, shadowY, shadowRx, shadowRy, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-      // Radiant lavender/white back halo when the winning face locks in
+      // Radiant lavender/gold back halo when the winning face locks in
       if (revealAlpha > 0.01) {
-        const haloR = baseScale * (1.25 + revealAlpha * 0.35);
-        const halo = ctx.createRadialGradient(cx, cy, baseScale * 0.1, cx, cy, haloR);
-        halo.addColorStop(0, `rgba(245, 243, 255, ${(revealAlpha * 0.52).toFixed(3)})`);
-        halo.addColorStop(0.38, `rgba(196, 181, 253, ${(revealAlpha * 0.38).toFixed(3)})`);
-        halo.addColorStop(0.72, `rgba(139, 92, 246, ${(revealAlpha * 0.16).toFixed(3)})`);
+        const haloR = baseScale * (1.28 + revealAlpha * 0.38);
+        const halo = ctx.createRadialGradient(cx, cy, baseScale * 0.08, cx, cy, haloR);
+        halo.addColorStop(0, `rgba(255, 250, 240, ${(revealAlpha * 0.5).toFixed(3)})`);
+        halo.addColorStop(0.36, `rgba(216, 198, 255, ${(revealAlpha * 0.36).toFixed(3)})`);
+        halo.addColorStop(0.7, `rgba(139, 92, 246, ${(revealAlpha * 0.16).toFixed(3)})`);
         halo.addColorStop(1, 'rgba(139, 92, 246, 0)');
         ctx.fillStyle = halo;
         ctx.beginPath();
@@ -287,7 +341,7 @@ export const HitStayDiceCanvas: React.FC<HitStayDiceCanvasProps> = ({
       }
 
       // Transform all 6 octahedron vertices into camera space
-      const camDist = 4.3;
+      const camDist = 4.2;
       const worldVerts: Vec3[] = OCTA_VERTS.map((v) => {
         const aligned = applyBasis(v, targetBasis);
         return rotateEuler(aligned, rotX, rotY, rotZ);
@@ -302,9 +356,15 @@ export const HitStayDiceCanvas: React.FC<HitStayDiceCanvasProps> = ({
         };
       });
 
-      // Painter's algorithm + backface culling
-      const keyLight = norm3([-0.35, 0.55, 0.82]);
-      const rimLight = norm3([0.65, -0.3, 0.55]);
+      // Painter's algorithm + backface culling + Blinn-Phong studio lighting
+      const keyLight = norm3([-0.38, 0.58, 0.8]);
+      const viewDir: Vec3 = [0, 0, 1];
+      const halfVec = norm3([
+        keyLight[0] + viewDir[0],
+        keyLight[1] + viewDir[1],
+        keyLight[2] + viewDir[2],
+      ]);
+      const rimLight = norm3([0.68, -0.32, 0.52]);
 
       const visibleFaces = OCTA_FACES.map((face) => {
         const [i0, i1, i2] = face.verts;
@@ -324,7 +384,6 @@ export const HitStayDiceCanvas: React.FC<HitStayDiceCanvasProps> = ({
 
       for (const item of visibleFaces) {
         const { face, normal, p0, p1, p2 } = item;
-        // Skip true back-facing polygons after perspective check
         const cross2d =
           (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x);
         if (cross2d >= 0) continue;
@@ -332,12 +391,23 @@ export const HitStayDiceCanvas: React.FC<HitStayDiceCanvasProps> = ({
         const isWinningFace = face.value === limitNumber;
         const diffKey = Math.max(0, dot3(normal, keyLight));
         const diffRim = Math.max(0, dot3(normal, rimLight));
+        const spec = Math.pow(Math.max(0, dot3(normal, halfVec)), 18);
 
-        // Matte charcoal / obsidian ceramic shading with subtle lavender rim sheen
-        const lum = Math.round(14 + diffKey * 28 + diffRim * 10 + (isWinningFace ? revealAlpha * 14 : 0));
-        const rCol = Math.min(255, lum + Math.round(diffRim * 6 + (isWinningFace ? revealAlpha * 10 : 0)));
-        const gCol = Math.min(255, lum + Math.round(diffRim * 4 + (isWinningFace ? revealAlpha * 6 : 0)));
-        const bCol = Math.min(255, lum + Math.round(diffRim * 14 + (isWinningFace ? revealAlpha * 24 : 0)));
+        // Obsidian ceramic shading with subtle warm key & lavender rim + specular sheen
+        const lum = Math.round(
+          13 + diffKey * 30 + diffRim * 11 + spec * 36 + (isWinningFace ? revealAlpha * 14 : 0)
+        );
+        const rHi = Math.min(255, lum + 14 + Math.round(diffRim * 6 + spec * 16));
+        const gHi = Math.min(255, lum + 12 + Math.round(diffRim * 4 + spec * 14));
+        const bHi = Math.min(255, lum + 22 + Math.round(diffRim * 16 + (isWinningFace ? revealAlpha * 24 : 0)));
+
+        const rLo = Math.max(6, lum - 10);
+        const gLo = Math.max(6, lum - 11);
+        const bLo = Math.max(12, lum - 4 + Math.round(diffRim * 10));
+
+        const faceGrad = ctx.createLinearGradient(p0.x, p0.y, (p1.x + p2.x) * 0.5, (p1.y + p2.y) * 0.5);
+        faceGrad.addColorStop(0, `rgb(${rHi}, ${gHi}, ${bHi})`);
+        faceGrad.addColorStop(1, `rgb(${rLo}, ${gLo}, ${bLo})`);
 
         ctx.beginPath();
         ctx.moveTo(p0.x, p0.y);
@@ -345,20 +415,19 @@ export const HitStayDiceCanvas: React.FC<HitStayDiceCanvasProps> = ({
         ctx.lineTo(p2.x, p2.y);
         ctx.closePath();
 
-        ctx.fillStyle = `rgb(${rCol}, ${gCol}, ${bCol})`;
+        ctx.fillStyle = faceGrad;
         ctx.fill();
 
-        // Crisp beveled light-gray / luminous lavender edges
+        // Crisp beveled metallic ridge highlight
         ctx.strokeStyle =
           isWinningFace && revealAlpha > 0.05
-            ? `rgba(224, 214, 255, ${(0.55 + revealAlpha * 0.45).toFixed(3)})`
-            : `rgba(196, 194, 214, ${(0.28 + diffKey * 0.34).toFixed(3)})`;
-        ctx.lineWidth = isWinningFace && revealAlpha > 0.1 ? 2.1 : 1.35;
+            ? `rgba(235, 224, 255, ${(0.62 + revealAlpha * 0.38).toFixed(3)})`
+            : `rgba(212, 210, 232, ${(0.24 + diffKey * 0.36 + spec * 0.3).toFixed(3)})`;
+        ctx.lineWidth = isWinningFace && revealAlpha > 0.1 ? 2.2 : 1.4;
         ctx.lineJoin = 'round';
         ctx.stroke();
 
-        // 3D Affine-mapped crisp white serif numeral onto the triangular face
-        // Canonical equilateral triangle scaled x100: T0=(0,-100), T1=(-86.6,50), T2=(86.6,50)
+        // 3D Affine-mapped engraved ivory serif numeral onto the triangular face
         const a = (p2.x - p1.x) / (2 * SQRT3_HALF * 100);
         const b = (p2.y - p1.y) / (2 * SQRT3_HALF * 100);
         const c = ((p1.x + p2.x) * 0.5 - p0.x) / 150;
@@ -376,25 +445,41 @@ export const HitStayDiceCanvas: React.FC<HitStayDiceCanvasProps> = ({
 
         ctx.transform(a, b, c, d, e, f);
 
-        const textAlpha = Math.max(0.22, Math.min(1, 0.35 + normal[2] * 0.72));
-        if (isWinningFace && revealAlpha > 0.05) {
-          ctx.shadowColor = `rgba(221, 214, 254, ${(revealAlpha * 0.95).toFixed(3)})`;
-          ctx.shadowBlur = 18;
-        }
-
+        const textAlpha = Math.max(0.24, Math.min(1, 0.38 + normal[2] * 0.72));
         const label = String(face.value);
         const fontSize = label.length >= 2 ? 52 : 62;
         ctx.font = `700 ${fontSize}px Georgia, "Times New Roman", serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = `rgba(248, 247, 255, ${textAlpha.toFixed(3)})`;
+
+        // Engraved dark recess shadow
+        ctx.fillStyle = `rgba(6, 4, 14, ${(textAlpha * 0.65).toFixed(3)})`;
+        ctx.fillText(label, 0, 11);
+
+        if (isWinningFace && revealAlpha > 0.05) {
+          ctx.shadowColor = `rgba(235, 224, 255, ${(revealAlpha * 0.95).toFixed(3)})`;
+          ctx.shadowBlur = 20;
+        }
+        ctx.fillStyle = `rgba(250, 248, 255, ${textAlpha.toFixed(3)})`;
         ctx.fillText(label, 0, 8);
 
-        // Orientation underline beneath 6 and 9 (matching devilsplan.jaehan.blog d8!)
+        // Orientation underline beneath 6 and 9
         if (face.value === 6 || face.value === 9) {
           ctx.fillRect(-15, 39, 30, 4.5);
         }
 
+        ctx.restore();
+      }
+
+      // Clean studio caption during reveal hold before handoff
+      if (revealAlpha > 0.12 && !compact) {
+        ctx.save();
+        ctx.globalAlpha = revealAlpha * masterAlpha;
+        ctx.font = '600 13px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(235, 224, 255, 0.92)';
+        ctx.fillText(`第 ${round} 輪 · 極限數字 ${limitNumber}`, w * 0.5, restGroundY + fullScale * 1.18);
         ctx.restore();
       }
 

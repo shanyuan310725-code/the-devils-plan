@@ -260,7 +260,7 @@ export class RoomDurableObject extends DurableObject {
         const now = Date.now();
         room.timer = {
           startedAt: now,
-          endsAt: now + 2200,
+          endsAt: now + 3100,
           label: '全員就緒 · 即將開賽',
         };
       } else {
