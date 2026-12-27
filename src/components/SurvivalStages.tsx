@@ -184,7 +184,7 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
             style={{ minHeight: 40, padding: '8px 20px', marginTop: 8, fontSize: '0.84rem' }}
             onClick={() => {
               soundEngine.play('click');
-              send({ type: 'HOST_NEXT_STEP' });
+              send({ type: 'HOST_NEXT_STEP', expectedPhase: room.phase });
             }}
           >
             <FastForward size={14} />
@@ -442,7 +442,7 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
     const handleToggleReady = () => {
       if (!isParticipant || isTv) return;
       soundEngine.play(isSelfReady ? 'click' : 'lock');
-      send({ type: 'TOGGLE_PHASE_READY' });
+      send({ type: 'TOGGLE_PHASE_READY', ready: !isSelfReady });
     };
 
     const stageLabel =
@@ -586,7 +586,7 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
                   style={{ width: '100%', minHeight: 40, fontSize: '0.82rem' }}
                   onClick={() => {
                     soundEngine.play('lock');
-                    send({ type: 'HOST_NEXT_STEP' });
+                    send({ type: 'HOST_NEXT_STEP', expectedPhase: room.phase });
                   }}
                 >
                   <Flame size={15} />
@@ -658,7 +658,7 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
                   className="btn-dp-stone dp-host-override-btn"
                   onClick={() => {
                     soundEngine.play('lock');
-                    send({ type: 'HOST_NEXT_STEP' });
+                    send({ type: 'HOST_NEXT_STEP', expectedPhase: room.phase });
                   }}
                 >
                   <Flame size={15} />
@@ -930,7 +930,7 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
                 style={{ flex: 1, minHeight: 46 }}
                 onClick={() => {
                   soundEngine.play(isResultReady ? 'click' : 'lock');
-                  send({ type: 'TOGGLE_PHASE_READY' });
+                  send({ type: 'TOGGLE_PHASE_READY', ready: !isResultReady });
                 }}
               >
                 <CheckCircle2 size={16} />
@@ -947,7 +947,7 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
                 className="btn-dp-stone dp-host-override-btn"
                 onClick={() => {
                   soundEngine.play('click');
-                  send({ type: 'HOST_NEXT_STEP' });
+                  send({ type: 'HOST_NEXT_STEP', expectedPhase: room.phase });
                 }}
               >
                 <FastForward size={15} />
@@ -1160,7 +1160,7 @@ export const SurvivalStages: React.FC<SurvivalStagesProps> = ({
           <button
             type="button"
             className="btn-dp-gold"
-            onClick={() => send({ type: 'HOST_NEXT_STEP' })}
+            onClick={() => send({ type: 'HOST_NEXT_STEP', expectedPhase: room.phase })}
           >
             進入最終決賽
           </button>

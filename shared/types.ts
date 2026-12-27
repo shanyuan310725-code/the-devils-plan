@@ -236,7 +236,7 @@ export interface ProjectedRoomView {
   announcement: string | null;
 }
 
-export type ClientToServerMessage =
+export type ClientToServerMessage = (
   | { type: 'JOIN_PLAYER'; playerId?: string; name: string; avatar: string }
   | { type: 'JOIN_SPECTATOR'; name: string }
   | { type: 'JOIN_TV' }
@@ -247,19 +247,20 @@ export type ClientToServerMessage =
   | { type: 'SIGN_CONTRACT'; contract: SecretContract }
   | { type: 'DRAFT_PICK'; targetId: string }
   | { type: 'EXILE_PREDICT'; targetId: string }
-  | { type: 'TOGGLE_PHASE_READY' }
+  | { type: 'TOGGLE_PHASE_READY'; ready?: boolean }
   | { type: 'GAME_ACTION'; action: unknown }
   | { type: 'CHANCE_BET'; betPieces: number; skip?: boolean }
   | { type: 'CHANCE_PICK_CARD'; cardIndex: number }
-  | { type: 'HOST_TOGGLE_PAUSE' }
+  | { type: 'HOST_TOGGLE_PAUSE'; paused?: boolean }
   | { type: 'HOST_TOGGLE_PLAYER_BOT'; targetId: string }
   | { type: 'HOST_TRANSFER'; targetId: string }
-  | { type: 'HOST_NEXT_STEP' }
-  | { type: 'HOST_FORCE_TIMEOUT' }
+  | { type: 'HOST_NEXT_STEP'; expectedPhase?: RoomPhase; expectedSeq?: number }
+  | { type: 'HOST_FORCE_TIMEOUT'; expectedPhase?: RoomPhase; expectedSeq?: number }
   | { type: 'HOST_RESET_LOBBY' }
   | { type: 'HOST_REMATCH' }
   | { type: 'SEND_EMOTE'; emote: EmoteId }
-  | { type: 'PING'; clientTs: number };
+  | { type: 'PING'; clientTs: number }
+) & { reqId?: string };
 
 export type ServerToClientMessage =
   | { type: 'STATE_SYNC'; state: ProjectedRoomView }

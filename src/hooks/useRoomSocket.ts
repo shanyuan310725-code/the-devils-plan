@@ -73,11 +73,38 @@ export function useRoomSocket(roomCode: string, mode: 'PLAYER' | 'TV') {
   const attemptRef = useRef(0);
   const connectRef = useRef<() => void>(() => {});
 
+  const lastSentRef = useRef<{ sig: string; ts: number }>({ sig: '', ts: 0 });
+
   const send = useCallback((msg: ClientToServerMessage) => {
     const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(msg));
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+    const isIdempotentTracked =
+      msg.type === 'GAME_ACTION' ||
+      msg.type === 'ADD_BOT' ||
+      msg.type === 'HOST_NEXT_STEP' ||
+      msg.type === 'HOST_FORCE_TIMEOUT' ||
+      msg.type === 'TOGGLE_PHASE_READY' ||
+      msg.type === 'HOST_TOGGLE_PAUSE' ||
+      msg.type === 'CHANCE_BET' ||
+      msg.type === 'CHANCE_PICK_CARD' ||
+      msg.type === 'HOST_REMATCH';
+
+    if (isIdempotentTracked) {
+      const sig = JSON.stringify(msg);
+      const now = Date.now();
+      if (sig === lastSentRef.current.sig && now - lastSentRef.current.ts < 350) {
+        return;
+      }
+      lastSentRef.current = { sig, ts: now };
+      const payload: ClientToServerMessage = msg.reqId
+        ? msg
+        : { ...msg, reqId: crypto.randomUUID() };
+      ws.send(JSON.stringify(payload));
+      return;
     }
+
+    ws.send(JSON.stringify(msg));
   }, []);
 
   const clearTimers = () => {

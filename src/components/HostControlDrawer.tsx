@@ -80,14 +80,14 @@ export const HostControlDrawer: React.FC<HostDrawerProps> = ({
           setInternalOpen((v) => !v);
         }
       } else if (isHostControl && k === 'p' && room.phase !== 'LOBBY' && room.phase !== 'FINAL') {
-        send({ type: 'HOST_TOGGLE_PAUSE' });
+        send({ type: 'HOST_TOGGLE_PAUSE', paused: !room.paused });
       } else if (isHostControl && k === 'n' && room.phase !== 'LOBBY') {
-        send({ type: 'HOST_NEXT_STEP' });
+        send({ type: 'HOST_NEXT_STEP', expectedPhase: room.phase });
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isHostControl, room.phase, send, open, onOpenChange]);
+  }, [isHostControl, room.phase, room.paused, send, open, onOpenChange]);
 
   const manageablePlayers = room.players.filter((p) => !p.isHost && (!p.isBot || p.wasHuman));
   const canPausePhase = room.phase !== 'LOBBY' && room.phase !== 'FINAL';
@@ -382,7 +382,7 @@ export const HostControlDrawer: React.FC<HostDrawerProps> = ({
                       style={{ minHeight: 42, fontSize: '0.86rem', justifyContent: 'center' }}
                       onClick={() => {
                         soundEngine.play('lock');
-                        send({ type: 'HOST_TOGGLE_PAUSE' });
+                        send({ type: 'HOST_TOGGLE_PAUSE', paused: !room.paused });
                         setOpen(false);
                       }}
                     >
@@ -397,7 +397,7 @@ export const HostControlDrawer: React.FC<HostDrawerProps> = ({
                         className="btn-dp-primary"
                         style={{ minHeight: 42, fontSize: '0.86rem' }}
                         onClick={() => {
-                          send({ type: 'HOST_NEXT_STEP' });
+                          send({ type: 'HOST_NEXT_STEP', expectedPhase: room.phase });
                           setOpen(false);
                         }}
                       >
@@ -409,7 +409,7 @@ export const HostControlDrawer: React.FC<HostDrawerProps> = ({
                         className="btn-dp-secondary"
                         style={{ justifyContent: 'flex-start', padding: '9px 13px', fontSize: '0.82rem' }}
                         onClick={() => {
-                          send({ type: 'HOST_FORCE_TIMEOUT' });
+                          send({ type: 'HOST_FORCE_TIMEOUT', expectedPhase: room.phase });
                           setOpen(false);
                         }}
                       >

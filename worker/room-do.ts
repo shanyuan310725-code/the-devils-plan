@@ -234,6 +234,21 @@ function createDefaultState(roomCode = ''): InternalRoomState {
 
 export class RoomDurableObject extends DurableObject {
   private room: InternalRoomState | null = null;
+  private processedReqIds: string[] = [];
+  private processedReqIdSet = new Set<string>();
+  private static readonly MAX_TRACKED_REQ_IDS = 128;
+
+  private isDuplicateReq(reqId?: string): boolean {
+    if (!reqId) return false;
+    if (this.processedReqIdSet.has(reqId)) return true;
+    this.processedReqIdSet.add(reqId);
+    this.processedReqIds.push(reqId);
+    if (this.processedReqIds.length > RoomDurableObject.MAX_TRACKED_REQ_IDS) {
+      const oldest = this.processedReqIds.shift();
+      if (oldest) this.processedReqIdSet.delete(oldest);
+    }
+    return false;
+  }
 
   private getEligibleReadyIds(room: InternalRoomState): string[] {
     if (room.phase === 'MATCH_TUTORIAL' && room.activeMatch) {
@@ -424,6 +439,10 @@ export class RoomDurableObject extends DurableObject {
         clientTs: msg.clientTs,
         serverTs: Date.now(),
       });
+      return;
+    }
+
+    if (this.isDuplicateReq(msg.reqId)) {
       return;
     }
 
@@ -722,7 +741,10 @@ export class RoomDurableObject extends DurableObject {
 
         room.phaseReadyIds = room.phaseReadyIds ?? [];
         const alreadyReady = room.phaseReadyIds.includes(actor.id);
-        if (alreadyReady) {
+        const targetReady = typeof msg.ready === 'boolean' ? msg.ready : !alreadyReady;
+        if (targetReady === alreadyReady) return;
+
+        if (!targetReady) {
           room.phaseReadyIds = room.phaseReadyIds.filter((id) => id !== actor.id);
         } else {
           room.phaseReadyIds = [...room.phaseReadyIds, actor.id];
@@ -758,8 +780,11 @@ export class RoomDurableObject extends DurableObject {
       case 'HOST_TOGGLE_PAUSE': {
         if (!isHostOrTv) return;
         if (room.phase === 'LOBBY' || room.phase === 'FINAL') return;
+        const targetPaused = typeof msg.paused === 'boolean' ? msg.paused : !room.paused;
+        if (targetPaused === Boolean(room.paused)) return;
+
         const now = Date.now();
-        if (!room.paused) {
+        if (targetPaused) {
           room.paused = true;
           room.pausedAt = now;
           room.pausedByName = actor?.name ?? '主持人';
@@ -827,6 +852,8 @@ export class RoomDurableObject extends DurableObject {
 
       case 'HOST_NEXT_STEP': {
         if (!isHostOrTv) return;
+        if (msg.expectedPhase && room.phase !== msg.expectedPhase) return;
+        if (typeof msg.expectedSeq === 'number' && room.seq !== msg.expectedSeq) return;
         room.paused = false;
         room.pausedAt = null;
         room.pausedByName = null;
@@ -837,6 +864,8 @@ export class RoomDurableObject extends DurableObject {
 
       case 'HOST_FORCE_TIMEOUT': {
         if (!isHostOrTv) return;
+        if (msg.expectedPhase && room.phase !== msg.expectedPhase) return;
+        if (typeof msg.expectedSeq === 'number' && room.seq !== msg.expectedSeq) return;
         room.paused = false;
         room.pausedAt = null;
         room.pausedByName = null;

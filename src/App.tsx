@@ -345,7 +345,7 @@ const RoomSessionShell: React.FC<RoomSessionShellProps> = ({
               style={{ width: '100%', minHeight: 46, marginTop: 4 }}
               onClick={() => {
                 soundEngine.play('lock');
-                send({ type: 'HOST_TOGGLE_PAUSE' });
+                send({ type: 'HOST_TOGGLE_PAUSE', paused: false });
               }}
             >
               <Play size={16} />
