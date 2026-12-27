@@ -13900,12 +13900,12 @@ button:disabled {
   display: block;
   width: 100%;
   height: auto;
-  max-height: 58vh;
+  max-height: 50vh;
   touch-action: none;
 }
 
 .sp-shell[data-tv='true'] .sp-svg {
-  max-height: 68vh;
+  max-height: 62vh;
 }
 
 .sp-bottom-bar {
