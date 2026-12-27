@@ -43,6 +43,7 @@ export type PlayableGameId =
   | 'gradation'
   | 'card_janggi'
   | 'color_link'
+  | 'symmetry_puzzle'
   // Devil's Eve 保留項目
   | 'remove_one'
   | 'equation_pyramid'

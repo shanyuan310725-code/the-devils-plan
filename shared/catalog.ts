@@ -385,6 +385,25 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
       '對手可宣告不可能，迫使落子方於 5 分鐘內證明所有路徑；五戰三勝制。',
     ],
   },
+  {
+    id: 'symmetry_puzzle',
+    titleZh: '對稱謎題',
+    titleEn: 'Symmetry Puzzle',
+    originTag: '魔鬼的計謀3',
+    category: '幾何拼圖・線對稱',
+    minPlayers: 2,
+    maxPlayers: 8,
+    playable: true,
+    supportsTeam: false,
+    matchKinds: ['MAIN_MATCH', 'PRISON_MATCH', 'QUICK_MATCH'],
+    accentColor: '#30D158',
+    summary: '對稱謎題是將同色的拼片拼在一起，完成線對稱圖形的遊戲。',
+    rulesBullets: [
+      '將同一顏色的所有拼片組合成以一條對稱軸左右完全一致的線對稱圖形，拼片不可翻面使用。',
+      '完成所有顏色的拼圖後按下搶答鈕進行判定；答錯後 20 秒內無法按搶答鈕（期間仍可移動拼片）。',
+      '依完成的先後順序決定名次；首名完成後其餘玩家須於倒數結束前完成作答。',
+    ],
+  },
 
   // ==================== Devil's Eve 保留多人群戰項目（支援至 40 人同桌） ====================
   {

@@ -32,6 +32,7 @@ import {
 } from './SiteGamesB.tsx';
 import { PointGomokuBoard } from './PointGomokuBoard.tsx';
 import { HitStayBoard } from './HitStayBoard.tsx';
+import { SymmetryPuzzleBoard } from './SymmetryPuzzleBoard.tsx';
 
 export function extractMatchReadyAndTurn(room: ProjectedRoomView): {
   readyIds: string[];
@@ -200,6 +201,8 @@ export const MatchBoardRouter: React.FC<MatchBoardRouterProps> = ({ room, isTv, 
         return <CardJanggiBoard {...props} />;
       case 'color_link':
         return <ColorLinkBoard {...props} />;
+      case 'symmetry_puzzle':
+        return <SymmetryPuzzleBoard {...props} />;
     }
   };
 

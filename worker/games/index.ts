@@ -23,9 +23,10 @@ import { hitStayCartridge } from './g20-hit-stay.ts';
 import { gradationCartridge } from './g21-gradation.ts';
 import { cardJanggiCartridge } from './g22-card-janggi.ts';
 import { colorLinkCartridge } from './g23-color-link.ts';
+import { symmetryPuzzleCartridge } from './g24-symmetry-puzzle.ts';
 
 const REGISTRY: Record<PlayableGameId, ServerGameCartridge<any>> = {
-  // devilsplan.jaehan.blog 19 games
+  // devilsplan.jaehan.blog games
   rectangle_count: rectangleCountCartridge,
   russian_roulette: russianRouletteCartridge,
   memory_poker: memoryPokerCartridge,
@@ -45,6 +46,7 @@ const REGISTRY: Record<PlayableGameId, ServerGameCartridge<any>> = {
   gradation: gradationCartridge,
   card_janggi: cardJanggiCartridge,
   color_link: colorLinkCartridge,
+  symmetry_puzzle: symmetryPuzzleCartridge,
   // Devil's Eve retained games
   remove_one: removeOneCartridge,
   equation_pyramid: equationPyramidCartridge,

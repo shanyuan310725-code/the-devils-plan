@@ -1188,5 +1188,17 @@ export const GAME_RULEBOOKS: Record<CatalogGameId, RulePageSpec[]> = {
     { figure: <ClassicCardFigure tiles={['1/2 刪去法', 'Call Out ×1.5']} caption="整場各限用 1 次" />, text: '每人整場握有 1 次「1/2 刪去法」（剔除兩個錯誤選項）與每題全場限搶 1 次的「Call Out」（延長作答時間並將本題積分加碼為 1.5 倍對賭）。' },
   ],
 
+  // 12. 對稱謎題 (Verbatim 8-page rulebook from devilsplan.jaehan.blog)
+  symmetry_puzzle: [
+    { figure: <ClassicCardFigure tiles={['紅 •', '藍 ••', '綠 •••']} caption="同色拼片分組" />, text: '對稱謎題是將給定的拼片組合成一個圖形的遊戲。' },
+    { figure: <ClassicCardFigure tiles={['◀ 軸線 ▶', '左右完全一致']} caption="線對稱圖形" />, text: '完成的拼圖必須是線對稱圖形，以一條對稱軸為準，左右完全一致。' },
+    { figure: <ClassicCardFigure tiles={['正面圓點 ✓', '翻面使用 ✕']} caption="僅可平移與旋轉" />, text: '不過，拼片不能翻面使用。' },
+    { figure: <ClassicCardFigure tiles={['紅 ✓', '藍 ✓', '綠 ✓', '搶答']} caption="全色完成後搶答" />, text: '完成所有顏色的拼圖後，按下搶答鈕進行判定。' },
+    { figure: <ClassicCardFigure tiles={['答錯鎖定 20 秒', '仍可調整拼片']} />, text: '答錯後，20 秒內無法按搶答鈕。這段時間仍可移動拼片。' },
+    { figure: <ClassicCardFigure tiles={['#1', '#2', '#3']} caption="依完成先後排名" />, text: '依完成的先後順序決定名次。' },
+    { figure: <ClassicCardFigure tiles={['首名完成', '→ 45 秒驟死倒數']} />, text: '在驟死賽中，第 1 名確定後，其餘玩家必須在很短的時限內完成圖形。' },
+    { figure: <ClassicCardFigure tiles={['橘 •', '天藍 ••', '洋紅 •••']} caption="紅綠色弱模式" />, text: '在設定中開啟紅綠色弱模式後，拼片會改為較容易分辨的顏色。' },
+  ],
+
   ...EXTRA_SITE_RULEBOOKS,
 };

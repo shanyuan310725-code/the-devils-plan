@@ -82,6 +82,8 @@ export const GameLucideIcon: React.FC<{ gameId: CatalogGameId; size?: number }> 
       return <Crown {...props} />;
     case 'color_link':
       return <GitBranch {...props} />;
+    case 'symmetry_puzzle':
+      return <Blend {...props} />;
   }
 };
 
