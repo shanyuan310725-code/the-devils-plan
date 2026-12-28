@@ -706,8 +706,9 @@ interface GradationReveal {
 interface GradationPublicView {
   duelNumber: number;
   duelRound: number;
-  subPhase: 'PLACE' | 'FIRST_PICK' | 'SECOND_PICK' | 'ROUND_REVEAL' | 'DUEL_END';
+  subPhase: 'COIN_TOSS' | 'PLACE' | 'FIRST_PICK' | 'SECOND_PICK' | 'ROUND_REVEAL' | 'DUEL_END';
   phaseEndsAt: number;
+  coinToss?: PublicCoinTossView | null;
   cupColors: GradationCupColor[];
   seatIds: string[];
   duelistIds: [string, string];
@@ -978,13 +979,31 @@ const GradationPlaceBuilder: React.FC<{
 
 export const GradationBoard: React.FC<GameViewProps> = ({
   room,
+  isTv,
   canAct,
   onAction,
 }) => {
   const pub = room.gamePublicView as GradationPublicView | null;
   const priv = (room.gamePrivateView ?? {}) as GradationPrivateView;
+  const remainSec = useCountdownSec(pub?.phaseEndsAt);
 
   if (!pub) return null;
+
+  if (pub.subPhase === 'COIN_TOSS' && pub.coinToss) {
+    return (
+      <CoinTossStage
+        coin={pub.coinToss}
+        players={room.players}
+        selfId={room.selfId}
+        isTv={isTv}
+        title="決定第 1 場先手"
+        subtitle="勝者先手出杯 · 率先達成 2 連勝獲勝"
+        mode="duel"
+        winnerRoleLabel="先手"
+        loserRoleLabel="後手"
+      />
+    );
+  }
 
   const [d0, d1] = pub.duelistIds;
   const secondId = pub.firstPlayerId === d0 ? d1 : d0;
@@ -993,6 +1012,7 @@ export const GradationBoard: React.FC<GameViewProps> = ({
     canAct &&
     (pub.subPhase === 'FIRST_PICK' || pub.subPhase === 'SECOND_PICK') &&
     pub.activePlayerId === room.selfId;
+  const isUrgent = remainSec !== null && remainSec <= 10 && pub.subPhase !== 'ROUND_REVEAL' && pub.subPhase !== 'DUEL_END';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -1002,7 +1022,27 @@ export const GradationBoard: React.FC<GameViewProps> = ({
           <span style={{ fontWeight: 800, color: 'var(--gold-300)' }}>
             第 {pub.duelNumber} 場對決 · 第 {pub.duelRound} / 7 回合
           </span>
-          <span style={{ color: 'var(--text-secondary)' }}>目標：2 連勝</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ color: 'var(--text-secondary)' }}>目標：2 連勝</span>
+            {remainSec !== null && (
+              <span
+                className="font-mono tabular"
+                style={{
+                  padding: '2px 9px',
+                  borderRadius: 999,
+                  background: isUrgent ? 'rgba(239, 68, 68, 0.18)' : 'rgba(20, 20, 28, 0.9)',
+                  border: isUrgent
+                    ? '1px solid rgba(248, 113, 113, 0.55)'
+                    : '1px solid rgba(207, 165, 74, 0.36)',
+                  color: isUrgent ? '#fca5a5' : 'var(--gold-100)',
+                  fontSize: '0.76rem',
+                  fontWeight: 800,
+                }}
+              >
+                {remainSec}s
+              </span>
+            )}
+          </div>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>

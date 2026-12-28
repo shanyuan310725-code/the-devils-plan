@@ -1,8 +1,14 @@
 import type { PlayerProfile } from '../../shared/types.ts';
+import {
+  createCoinToss,
+  projectPublicCoinToss,
+  type CoinTossState,
+} from './coin-toss.ts';
 import type { GameRankEntry, ServerGameCartridge } from './types.ts';
 
 export type GradationCupColor = 'black' | 'dark' | 'light' | 'white';
 export type GradationSubPhase =
+  | 'COIN_TOSS'
   | 'PLACE'
   | 'FIRST_PICK'
   | 'SECOND_PICK'
@@ -24,6 +30,7 @@ export interface GradationState {
   duelRound: number;
   subPhase: GradationSubPhase;
   phaseEndsAt: number;
+  coinToss: CoinTossState | null;
   cupColors: GradationCupColor[];
   seatIds: string[];
   duelistIds: [string, string];
@@ -58,8 +65,6 @@ const PLACE_MS = 180000;
 const PICK_MS = 30000;
 const REVEAL_MS = 4000;
 const DUEL_END_MS = 4000;
-const MAX_DUELS_2P = 5;
-const MAX_DUELS_3P = 9;
 
 const BOT_CUP_PRESETS: number[][] = [
   [0, 1, 2, 5, 6, 8, 8],
@@ -197,13 +202,20 @@ function buildRankings(state: GradationState, players: PlayerProfile[]): GameRan
     return (state.duelScores[b.id] ?? 0) - (state.duelScores[a.id] ?? 0);
   });
 
+  let lastRank = 1;
+  let lastKey: string | null = null;
   return sorted.map((p, idx) => {
     const streak = state.consecutiveWins[p.id] ?? 0;
     const wins = state.totalDuelWins[p.id] ?? 0;
+    const dScore = state.duelScores[p.id] ?? 0;
+    const key = `${streak}:${wins}:${dScore}`;
+    const rank = lastKey !== null && key === lastKey ? lastRank : idx + 1;
+    lastRank = rank;
+    lastKey = key;
     return {
       playerId: p.id,
-      rank: idx + 1,
-      rawScore: streak * 100 + wins * 35 + (state.duelScores[p.id] ?? 0) * 5,
+      rank,
+      rawScore: streak * 100 + wins * 35 + dScore * 5,
       note:
         streak >= 2
           ? `達成 2 連勝奪冠（累計 ${wins} 場對決勝）`
@@ -286,6 +298,7 @@ export const gradationCartridge: ServerGameCartridge<GradationState> = {
       duelRound: 1,
       subPhase: 'PLACE',
       phaseEndsAt: now + PLACE_MS,
+      coinToss: null,
       cupColors: [...CUP_COLORS],
       seatIds,
       duelistIds: [d0, d1],
@@ -307,6 +320,19 @@ export const gradationCartridge: ServerGameCartridge<GradationState> = {
     };
 
     startDuel(state, [d0, d1], waitingId, firstPlayerId, now);
+
+    if (seatIds.length === 2) {
+      const coin = createCoinToss([d0, d1], firstPlayerId, now);
+      state.subPhase = 'COIN_TOSS';
+      state.coinToss = coin;
+      state.phaseEndsAt = coin.endsAt;
+      return {
+        state,
+        finished: false,
+        nextAlarmAt: state.phaseEndsAt,
+        announcement: `漸層第 1 場對決開始：${playerName(players, d0)} 對陣 ${playerName(players, d1)}，正在擲硬幣決定先手。`,
+      };
+    }
 
     return {
       state,
@@ -457,6 +483,18 @@ export const gradationCartridge: ServerGameCartridge<GradationState> = {
       return { state, finished: false, nextAlarmAt: state.phaseEndsAt };
     }
 
+    if (state.subPhase === 'COIN_TOSS') {
+      state.coinToss = null;
+      state.subPhase = 'PLACE';
+      state.phaseEndsAt = now + PLACE_MS;
+      return {
+        state,
+        finished: false,
+        nextAlarmAt: state.phaseEndsAt,
+        announcement: `擲硬幣結果由 ${playerName(players, state.firstPlayerId)} 擔任先手！請於 3 分鐘內秘密配置 7 個漸層杯。`,
+      };
+    }
+
     if (state.subPhase === 'PLACE') {
       for (const id of state.duelistIds) {
         if (!state.placedIds.includes(id)) {
@@ -506,16 +544,13 @@ export const gradationCartridge: ServerGameCartridge<GradationState> = {
 
     // DUEL_END expired
     const champion = state.seatIds.find((id) => (state.consecutiveWins[id] ?? 0) >= 2);
-    const maxDuels = state.seatIds.length >= 3 ? MAX_DUELS_3P : MAX_DUELS_2P;
-    if (champion || state.duelNumber >= maxDuels) {
+    if (champion) {
       return {
         state,
         finished: true,
         nextAlarmAt: null,
         rankings: buildRankings(state, players),
-        announcement: champion
-          ? `${playerName(players, champion)} 達成二連勝，贏得漸層比賽。`
-          : '對決場數已達上限，依戰績結算漸層比賽順位。',
+        announcement: `${playerName(players, champion)} 達成二連勝，贏得漸層比賽。`,
       };
     }
 
@@ -548,6 +583,7 @@ export const gradationCartridge: ServerGameCartridge<GradationState> = {
       duelRound: state.duelRound,
       subPhase: state.subPhase,
       phaseEndsAt: state.phaseEndsAt,
+      coinToss: projectPublicCoinToss(state.coinToss),
       cupColors: state.cupColors,
       seatIds: state.seatIds,
       duelistIds: state.duelistIds,

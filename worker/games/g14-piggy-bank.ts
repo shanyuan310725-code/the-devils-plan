@@ -41,8 +41,8 @@ export interface PiggyRevealRecord {
 
 export interface PiggyBankState {
   turn: number;
-  maxTurns: number;
   targetScore: number;
+  consecutiveAfkTurns: number;
   subPhase: 'INSERT_PASS' | 'SPEAK' | 'DOUBT_WINDOW' | 'CHALLENGE' | 'REVEAL';
   phaseEndsAt: number;
   activePlayerId: string;
@@ -93,17 +93,23 @@ function hasReachedTargetScore(state: PiggyBankState): boolean {
 }
 
 function buildRankings(state: PiggyBankState, players: PlayerProfile[]): GameRankEntry[] {
-  return [...players]
-    .sort((a, b) => (state.scores[b.id] ?? 0) - (state.scores[a.id] ?? 0))
-    .map((p, idx) => {
-      const score = state.scores[p.id] ?? 0;
-      return {
-        playerId: p.id,
-        rank: idx + 1,
-        rawScore: score,
-        note: `最終得分 ${score} 分`,
-      };
-    });
+  const sorted = [...players].sort(
+    (a, b) => (state.scores[b.id] ?? 0) - (state.scores[a.id] ?? 0)
+  );
+  let lastRank = 1;
+  let lastScore: number | null = null;
+  return sorted.map((p, idx) => {
+    const score = state.scores[p.id] ?? 0;
+    const rank = lastScore !== null && score === lastScore ? lastRank : idx + 1;
+    lastRank = rank;
+    lastScore = score;
+    return {
+      playerId: p.id,
+      rank,
+      rawScore: score,
+      note: `最終得分 ${score} 分`,
+    };
+  });
 }
 
 function resetAllBoardPiggies(state: PiggyBankState, players: PlayerProfile[]): void {
@@ -129,11 +135,11 @@ function advanceTurnToInsert(
   players: PlayerProfile[],
   now: number
 ): { finished: boolean; announcement: string } {
-  if (hasReachedTargetScore(state) || state.turn >= state.maxTurns) {
+  if (hasReachedTargetScore(state)) {
     state.finished = true;
     return {
       finished: true,
-      announcement: '小豬撲滿已達結束條件，正在結算最終名次。',
+      announcement: '已有玩家達成目標積分，小豬撲滿結束並結算最終名次。',
     };
   }
 
@@ -231,8 +237,8 @@ export const piggyBankCartridge: ServerGameCartridge<PiggyBankState> = {
     const slots: Record<string, PlayerPiggySlot> = {};
     const state: PiggyBankState = {
       turn: 1,
-      maxTurns: 12,
       targetScore: 5,
+      consecutiveAfkTurns: 0,
       subPhase: 'INSERT_PASS',
       phaseEndsAt: now + INSERT_DURATION_MS,
       activePlayerId: players[0]?.id ?? '',
@@ -283,6 +289,9 @@ export const piggyBankCartridge: ServerGameCartridge<PiggyBankState> = {
     }
 
     const type = String(action.type ?? '');
+    if (players.some((p) => p.id === playerId) && type !== '') {
+      state.consecutiveAfkTurns = 0;
+    }
 
     // Reset vote can be requested during active play phases
     if (
@@ -425,10 +434,7 @@ export const piggyBankCartridge: ServerGameCartridge<PiggyBankState> = {
         state.historyLog.push(summary);
         state.subPhase = 'REVEAL';
         state.phaseEndsAt = now + REVEAL_DURATION_MS;
-        state.postRevealMode =
-          hasReachedTargetScore(state) || state.turn >= state.maxTurns
-            ? 'FINISH'
-            : 'NEXT_TURN';
+        state.postRevealMode = hasReachedTargetScore(state) ? 'FINISH' : 'NEXT_TURN';
 
         return {
           state,
@@ -695,12 +701,50 @@ export const piggyBankCartridge: ServerGameCartridge<PiggyBankState> = {
     }
 
     if (state.subPhase === 'SPEAK') {
-      const announcement = executeSpeakClaim(state, state.activePlayerId, 1, players, now);
+      const speakerId = state.activePlayerId;
+      const speakerName = getPlayerName(players, speakerId);
+      const slot = state.slots[speakerId];
+      const piggyId = slot?.topPiggyId ?? slot?.bottomPiggyId ?? 0;
+      const piggy = state.piggies[piggyId];
+      const actualBlack = piggy?.black ?? 1;
+      const actualWhite = piggy?.white ?? 1;
+
+      state.scores[speakerId] = (state.scores[speakerId] ?? 0) - 1;
+      state.consecutiveAfkTurns += 1;
+
+      // Open & replace the timed-out piggy with a fresh one
+      if (piggy) {
+        delete state.piggies[piggyId];
+      }
+      const replacement = createFreshPiggy(state);
+      if (slot) {
+        if (slot.topPiggyId === piggyId) {
+          slot.topPiggyId = replacement.id;
+        } else {
+          slot.bottomPiggyId = replacement.id;
+        }
+      }
+
+      const summary = `${speakerName} 未於時間內宣告（逾時），扣 1 分，#${piggyId} 號撲滿開箱後更換為 #${replacement.id} 號。`;
+      state.historyLog.push(summary);
+      state.lastReveal = {
+        piggyId,
+        black: actualBlack,
+        white: actualWhite,
+        speakerId,
+        doubtSuccess: false,
+        summary,
+      };
+      state.currentClaim = null;
+      state.subPhase = 'REVEAL';
+      state.phaseEndsAt = now + REVEAL_DURATION_MS;
+      state.postRevealMode = state.consecutiveAfkTurns >= 12 ? 'FINISH' : 'NEXT_TURN';
+
       return {
         state,
         finished: false,
         nextAlarmAt: state.phaseEndsAt,
-        announcement: `宣告逾時，系統自動宣告 1 枚。${announcement}`,
+        announcement: summary,
       };
     }
 
@@ -782,7 +826,6 @@ export const piggyBankCartridge: ServerGameCartridge<PiggyBankState> = {
   projectPublic(state) {
     return {
       turn: state.turn,
-      maxTurns: state.maxTurns,
       targetScore: state.targetScore,
       subPhase: state.subPhase,
       phaseEndsAt: state.phaseEndsAt,

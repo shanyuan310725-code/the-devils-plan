@@ -74,7 +74,6 @@ interface PiggyRevealRecord {
 
 interface PiggyBankPublicView {
   turn: number;
-  maxTurns: number;
   targetScore: number;
   subPhase: 'INSERT_PASS' | 'SPEAK' | 'DOUBT_WINDOW' | 'CHALLENGE' | 'REVEAL';
   phaseEndsAt: number;
@@ -570,7 +569,11 @@ const PiggyChallengePanel: React.FC<{
 export const PiggyBankBoard: React.FC<GameViewProps> = ({ room, isTv, canAct, onAction }) => {
   const pub = room.gamePublicView as PiggyBankPublicView | null;
   const priv = (room.gamePrivateView ?? {}) as PiggyBankPrivateView;
+  const nowTs = useIntervalNow(Boolean(pub), 250);
   if (!pub) return null;
+
+  const remainSec = Math.max(0, Math.ceil((pub.phaseEndsAt - nowTs) / 1000));
+  const isUrgent = remainSec <= 10 && pub.subPhase !== 'REVEAL';
 
   const activePiggyIds = Array.from(
     new Set(
@@ -631,7 +634,7 @@ export const PiggyBankBoard: React.FC<GameViewProps> = ({ room, isTv, canAct, on
                 fontWeight: 800,
               }}
             >
-              第 {pub.turn} / {pub.maxTurns} 回合 · 目標 {pub.targetScore} 分
+              第 {pub.turn} 回合 · 目標 {pub.targetScore} 分
             </span>
             <span
               style={{
@@ -651,9 +654,27 @@ export const PiggyBankBoard: React.FC<GameViewProps> = ({ room, isTv, canAct, on
             </span>
           </div>
 
-          <span style={{ fontSize: '0.82rem', color: '#d6b46a', fontWeight: 700 }}>
-            {phaseText[pub.subPhase]}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontSize: '0.82rem', color: '#d6b46a', fontWeight: 700 }}>
+              {phaseText[pub.subPhase]}
+            </span>
+            <span
+              className="font-mono tabular"
+              style={{
+                padding: '3px 9px',
+                borderRadius: 999,
+                background: isUrgent ? 'rgba(239, 68, 68, 0.18)' : '#171720',
+                border: isUrgent
+                  ? '1px solid rgba(248, 113, 113, 0.55)'
+                  : '1px solid rgba(214, 180, 106, 0.32)',
+                color: isUrgent ? '#fca5a5' : '#fbf1d4',
+                fontSize: '0.76rem',
+                fontWeight: 800,
+              }}
+            >
+              {remainSec}s
+            </span>
+          </div>
         </div>
 
         {/* Last Insert Banner */}
