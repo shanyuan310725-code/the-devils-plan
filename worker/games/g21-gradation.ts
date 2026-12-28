@@ -49,6 +49,8 @@ export interface GradationState {
   totalDuelWins: Record<string, number>;
   consecutiveWins: Record<string, number>;
   lastDuelWinnerId: string | null;
+  championId: string | null;
+  isTiebreakDuel: boolean;
 }
 
 const CUP_COLORS: GradationCupColor[] = [
@@ -178,10 +180,12 @@ function concludeDuel(state: GradationState, now: number): void {
   state.lastDuelWinnerId = winnerId;
   if (winnerId !== null) {
     state.totalDuelWins[winnerId] = (state.totalDuelWins[winnerId] ?? 0) + 1;
-    state.consecutiveWins[winnerId] = (state.consecutiveWins[winnerId] ?? 0) + 1;
-    for (const id of state.seatIds) {
-      if (id !== winnerId) {
-        state.consecutiveWins[id] = 0;
+    if (!state.isTiebreakDuel) {
+      state.consecutiveWins[winnerId] = (state.consecutiveWins[winnerId] ?? 0) + 1;
+      for (const id of state.seatIds) {
+        if (id !== winnerId) {
+          state.consecutiveWins[id] = 0;
+        }
       }
     }
   }
@@ -193,6 +197,9 @@ function concludeDuel(state: GradationState, now: number): void {
 
 function buildRankings(state: GradationState, players: PlayerProfile[]): GameRankEntry[] {
   const sorted = [...players].sort((a, b) => {
+    const aChamp = state.championId === a.id ? 1 : 0;
+    const bChamp = state.championId === b.id ? 1 : 0;
+    if (aChamp !== bChamp) return bChamp - aChamp;
     const aStreak = state.consecutiveWins[a.id] ?? 0;
     const bStreak = state.consecutiveWins[b.id] ?? 0;
     if (aStreak !== bStreak) return bStreak - aStreak;
@@ -205,19 +212,20 @@ function buildRankings(state: GradationState, players: PlayerProfile[]): GameRan
   let lastRank = 1;
   let lastKey: string | null = null;
   return sorted.map((p, idx) => {
+    const isChamp = state.championId === p.id;
     const streak = state.consecutiveWins[p.id] ?? 0;
     const wins = state.totalDuelWins[p.id] ?? 0;
     const dScore = state.duelScores[p.id] ?? 0;
-    const key = `${streak}:${wins}:${dScore}`;
+    const key = `${isChamp ? 1 : 0}:${streak}:${wins}:${dScore}`;
     const rank = lastKey !== null && key === lastKey ? lastRank : idx + 1;
     lastRank = rank;
     lastKey = key;
     return {
       playerId: p.id,
       rank,
-      rawScore: streak * 100 + wins * 35 + dScore * 5,
+      rawScore: (isChamp ? 500 : 0) + streak * 100 + wins * 35 + dScore * 5,
       note:
-        streak >= 2
+        isChamp || streak >= 2
           ? `達成 2 連勝奪冠（累計 ${wins} 場對決勝）`
           : `累計 ${wins} 場對決勝（連勝 ${streak}）`,
     };
@@ -317,6 +325,8 @@ export const gradationCartridge: ServerGameCartridge<GradationState> = {
       totalDuelWins,
       consecutiveWins,
       lastDuelWinnerId: null,
+      championId: null,
+      isTiebreakDuel: false,
     };
 
     startDuel(state, [d0, d1], waitingId, firstPlayerId, now);
@@ -543,8 +553,49 @@ export const gradationCartridge: ServerGameCartridge<GradationState> = {
     }
 
     // DUEL_END expired
+    if (state.isTiebreakDuel) {
+      const [d0, d1] = state.duelistIds;
+      const tbWinner = state.lastDuelWinnerId;
+      if (tbWinner === null) {
+        state.duelNumber += 1;
+        const nextFirst = state.firstPlayerId === d0 ? d1 : d0;
+        startDuel(state, [d0, d1], state.waitingId, nextFirst, now);
+        return {
+          state,
+          finished: false,
+          nextAlarmAt: state.phaseEndsAt,
+          announcement: `第 2、3 名決定戰平手，${playerName(players, d0)} 與 ${playerName(players, d1)} 將重新進行決定戰。`,
+        };
+      }
+      return {
+        state,
+        finished: true,
+        nextAlarmAt: null,
+        rankings: buildRankings(state, players),
+        announcement: `${playerName(players, tbWinner)} 贏得第 2、3 名決定戰，漸層比賽結束。`,
+      };
+    }
+
     const champion = state.seatIds.find((id) => (state.consecutiveWins[id] ?? 0) >= 2);
     if (champion) {
+      state.championId = champion;
+      if (state.seatIds.length === 3) {
+        const others = state.seatIds.filter((id) => id !== champion);
+        if (
+          others.length === 2 &&
+          (state.totalDuelWins[others[0]] ?? 0) === (state.totalDuelWins[others[1]] ?? 0)
+        ) {
+          state.isTiebreakDuel = true;
+          state.duelNumber += 1;
+          startDuel(state, [others[0], others[1]], champion, others[0], now);
+          return {
+            state,
+            finished: false,
+            nextAlarmAt: state.phaseEndsAt,
+            announcement: `${playerName(players, champion)} 達成二連勝確定第 1 名！${playerName(players, others[0])} 與 ${playerName(players, others[1])} 勝場相同，進入第 2、3 名決定戰。`,
+          };
+        }
+      }
       return {
         state,
         finished: true,
@@ -597,6 +648,8 @@ export const gradationCartridge: ServerGameCartridge<GradationState> = {
       duelScores: state.duelScores,
       totalDuelWins: state.totalDuelWins,
       consecutiveWins: state.consecutiveWins,
+      championId: state.championId,
+      isTiebreakDuel: state.isTiebreakDuel,
     };
   },
 

@@ -127,6 +127,7 @@ function resetAllBoardPiggies(state: PiggyBankState, players: PlayerProfile[]): 
   state.resetVoterIds = [];
   state.challengePlayerId = null;
   state.currentClaim = null;
+  state.lastInsert = null;
   state.doubtPassedIds = [];
 }
 
@@ -591,7 +592,7 @@ export const piggyBankCartridge: ServerGameCartridge<PiggyBankState> = {
             ? piggy.black
             : piggy.white
           : 1;
-        const bluff = Math.random() < 0.28;
+        const bluff = Math.random() < 0.38;
         const delta = Math.random() < 0.5 ? 1 : -1;
         const count = bluff ? Math.max(0, actual + delta) : actual;
         return this.onAction(
@@ -629,7 +630,7 @@ export const piggyBankCartridge: ServerGameCartridge<PiggyBankState> = {
       for (const bot of bots) {
         if (bot.id === state.activePlayerId) continue;
         if (state.doubtPassedIds.includes(bot.id)) continue;
-        const doubtChance = isLie ? 0.52 : 0.1;
+        const doubtChance = isLie ? 0.72 : 0.03;
         if (Math.random() < doubtChance) {
           return this.onAction(state, bot.id, { type: 'DOUBT' }, allPlayers, now);
         }

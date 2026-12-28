@@ -203,7 +203,7 @@ const PiggyInsertPanel: React.FC<{
         </span>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
         {/* Black Coin Counter */}
         <div
           style={{

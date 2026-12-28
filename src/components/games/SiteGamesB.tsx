@@ -725,6 +725,8 @@ interface GradationPublicView {
   duelScores: Record<string, number>;
   totalDuelWins: Record<string, number>;
   consecutiveWins: Record<string, number>;
+  championId?: string | null;
+  isTiebreakDuel?: boolean;
 }
 
 interface GradationPrivateView {
@@ -1020,10 +1022,14 @@ export const GradationBoard: React.FC<GameViewProps> = ({
       <div className="dp-stone-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem', flexWrap: 'wrap', gap: 6 }}>
           <span style={{ fontWeight: 800, color: 'var(--gold-300)' }}>
-            第 {pub.duelNumber} 場對決 · 第 {pub.duelRound} / 7 回合
+            {pub.isTiebreakDuel
+              ? `第 2、3 名決定戰 · 第 ${pub.duelRound} / 7 回合`
+              : `第 ${pub.duelNumber} 場對決 · 第 ${pub.duelRound} / 7 回合`}
           </span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span style={{ color: 'var(--text-secondary)' }}>目標：2 連勝</span>
+            <span style={{ color: 'var(--text-secondary)' }}>
+              {pub.isTiebreakDuel ? '決定第 2、3 名' : '目標：2 連勝'}
+            </span>
             {remainSec !== null && (
               <span
                 className="font-mono tabular"
@@ -1101,7 +1107,9 @@ export const GradationBoard: React.FC<GameViewProps> = ({
 
         {pub.waitingId && (
           <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', textAlign: 'center' }}>
-            待命觀戰：{getPlayerName(room, pub.waitingId)}（連勝 {pub.consecutiveWins[pub.waitingId] ?? 0} / 2 · 勝場 {pub.totalDuelWins[pub.waitingId] ?? 0}）
+            {pub.isTiebreakDuel && pub.championId === pub.waitingId
+              ? `已確定第 1 名：${getPlayerName(room, pub.waitingId)}（達成 2 連勝）`
+              : `待命觀戰：${getPlayerName(room, pub.waitingId)}（連勝 ${pub.consecutiveWins[pub.waitingId] ?? 0} / 2 · 勝場 ${pub.totalDuelWins[pub.waitingId] ?? 0}）`}
           </div>
         )}
       </div>
